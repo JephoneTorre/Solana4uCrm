@@ -1,0 +1,162 @@
+{
+  "name": "Solana4U | Teamup create event",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "crm-teamup-create",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "crm-teamup-create-trigger",
+      "name": "CRM calendar job",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "crm-teamup-create",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "CRM internal webhooks"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "calendar",
+              "name": "calendar",
+              "type": "string",
+              "value": "={{ $json.body.calendar }}"
+            },
+            {
+              "id": "event",
+              "name": "event",
+              "type": "object",
+              "value": "={{ {title:$json.body.event.title,start_dt:$json.body.event.start_dt,end_dt:$json.body.event.end_dt,location:$json.body.event.location,who:$json.body.event.who,notes:$json.body.event.notes,subcalendar_ids:$json.body.event.subcalendar_ids,remote_id:$json.body.remote_id,all_day:false,signup_enabled:false,comments_enabled:false} }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "map-teamup-event",
+      "name": "Map Teamup event",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        250,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.teamup.com/' + encodeURIComponent($json.calendar) + '/events?inputFormat=html&format=html' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.event) }}",
+        "options": {
+          "timeout": 12000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "autodetect"
+            }
+          }
+        }
+      },
+      "id": "teamup-events",
+      "name": "Teamup events",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        510,
+        200
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "name": "Teamup calendar credentials"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {status:$json.statusCode,body:$json.body} }}",
+        "options": {}
+      },
+      "id": "respond",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        770,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "CRM calendar job": {
+      "main": [
+        [
+          {
+            "node": "Map Teamup event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map Teamup event": {
+      "main": [
+        [
+          {
+            "node": "Teamup events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Teamup events": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}

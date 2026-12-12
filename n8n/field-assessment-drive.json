@@ -1,0 +1,31 @@
+{
+  "name": "Solana4U | Field assessment Drive archive",
+  "nodes": [
+    {
+      "parameters": {"rule": {"interval": [{"field": "minutes", "minutesInterval": 1}]}},
+      "id": "assessment-drive-schedule",
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://crm:3000/api/internal/drive-tick",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {"timeout": 300000}
+      },
+      "id": "assessment-drive-request",
+      "name": "Archive one assessment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0],
+      "credentials": {"httpHeaderAuth": {"name": "CRM assessment Drive worker"}}
+    }
+  ],
+  "connections": {"Every minute": {"main": [[{"node": "Archive one assessment", "type": "main", "index": 0}]]}},
+  "settings": {"executionOrder": "v1", "saveDataErrorExecution": "none", "saveDataSuccessExecution": "none", "saveManualExecutions": false},
+  "active": false
+}

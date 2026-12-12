@@ -1,0 +1,12 @@
+.tools/
+.node.zip
+node_modules/
+.next/
+.crm-demo/
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+archive.local.json
+test-results/
+playwright-report/

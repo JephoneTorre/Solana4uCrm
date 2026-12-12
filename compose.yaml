@@ -1,0 +1,84 @@
+services:
+  crm:
+    build: .
+    image: solana4u-crm:local
+    restart: unless-stopped
+    environment:
+      CRM_MODE: live
+      PUBLIC_ORIGIN: https://${CRM_DOMAIN:?set CRM_DOMAIN}
+      SUPABASE_URL: ${SUPABASE_URL:?set SUPABASE_URL}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?set SUPABASE_PUBLISHABLE_KEY}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?set SUPABASE_SERVICE_ROLE_KEY}
+      ARCHIVE_TOKEN: ${ARCHIVE_TOKEN:?set ARCHIVE_TOKEN}
+      CRM_WORKER_TOKEN: ${CRM_WORKER_TOKEN:?set CRM_WORKER_TOKEN}
+      N8N_CRM_TOKEN: ${N8N_CRM_TOKEN:?set N8N_CRM_TOKEN}
+      N8N_INTERNAL_URL: http://n8n:5678
+      OPENAI_MODEL: ${OPENAI_MODEL:?set OPENAI_MODEL}
+      TEAMUP_CALENDAR_KEY: ${TEAMUP_CALENDAR_KEY:?set TEAMUP_CALENDAR_KEY}
+      TEAMUP_CALENDAR_ID: ${TEAMUP_CALENDAR_ID:?set TEAMUP_CALENDAR_ID}
+      TEAMUP_STAFF_CALENDAR_URL: ${TEAMUP_STAFF_CALENDAR_URL:-}
+      TEAMUP_CALENDAR_LABELS: ${TEAMUP_CALENDAR_LABELS:-}
+      TEAMUP_WEBHOOK_SECRET: ${TEAMUP_WEBHOOK_SECRET:?set TEAMUP_WEBHOOK_SECRET}
+      TEAMUP_CONNECTION_SECRETS: ${TEAMUP_CONNECTION_SECRETS:-}
+      TEAMUP_MIRROR_WRITES: ${TEAMUP_MIRROR_WRITES:-false}
+      TEAMUP_TRANSPORT: ${TEAMUP_TRANSPORT:-n8n}
+      TEAMUP_API_KEY: ${TEAMUP_API_KEY:-}
+      CRM_DRIVE_ENABLED: ${CRM_DRIVE_ENABLED:-false}
+      CRM_DRIVE_WORKER_TOKEN: ${CRM_DRIVE_WORKER_TOKEN:-}
+      CRM_DRIVE_ROOT_ID: ${CRM_DRIVE_ROOT_ID:-}
+      CRM_DRIVE_SHARED_ID: ${CRM_DRIVE_SHARED_ID:-}
+      CRM_DRIVE_ACCOUNT: ${CRM_DRIVE_ACCOUNT:-}
+      CRM_DRIVE_OAUTH_CLIENT_ID: ${CRM_DRIVE_OAUTH_CLIENT_ID:-}
+      CRM_DRIVE_OAUTH_CLIENT_SECRET: ${CRM_DRIVE_OAUTH_CLIENT_SECRET:-}
+      CRM_DRIVE_OAUTH_REFRESH_TOKEN: ${CRM_DRIVE_OAUTH_REFRESH_TOKEN:-}
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  worker:
+    image: solana4u-crm:local
+    pull_policy: never
+    command: ["node","deploy/tick.mjs"]
+    restart: unless-stopped
+    environment:
+      CRM_WORKER_TOKEN: ${CRM_WORKER_TOKEN:?set CRM_WORKER_TOKEN}
+      CRM_WORKER_BASE_URL: http://crm:3000
+    depends_on:
+      crm:
+        condition: service_healthy
+  n8n:
+    image: ${N8N_IMAGE:-docker.n8n.io/n8nio/n8n:3.4.5}
+    restart: unless-stopped
+    ports: ["127.0.0.1:5678:5678"]
+    environment:
+      N8N_EDITOR_BASE_URL: http://localhost:5678
+      WEBHOOK_URL: https://${CRM_DOMAIN}/
+      N8N_WEBHOOK_URL: https://${CRM_DOMAIN}/
+      N8N_PROXY_HOPS: "1"
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?set N8N_ENCRYPTION_KEY}
+      N8N_PAYLOAD_SIZE_MAX: "1"
+      GENERIC_TIMEZONE: Asia/Manila
+      TZ: Asia/Manila
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+      EXECUTIONS_DATA_SAVE_ON_ERROR: none
+      EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+    volumes:
+      - n8n_state:/home/node/.n8n
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80","443:443","443:443/udp"]
+    environment:
+      CRM_DOMAIN: ${CRM_DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [crm,n8n]
+volumes:
+  n8n_state:
+  caddy_data:
+  caddy_config:

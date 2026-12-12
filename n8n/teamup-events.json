@@ -1,0 +1,192 @@
+{
+  "name": "Solana4U | Teamup read, update and cancel event",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "crm-teamup",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "crm-teamup-trigger",
+      "name": "CRM calendar job",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "crm-teamup",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "CRM internal webhooks"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "operation",
+              "name": "operation",
+              "type": "string",
+              "value": "={{ $json.body.operation }}"
+            },
+            {
+              "id": "id",
+              "name": "id",
+              "type": "string",
+              "value": "={{ $json.body.id ?? '' }}"
+            },
+            {
+              "id": "remote-id",
+              "name": "remote_id",
+              "type": "string",
+              "value": "={{ $json.body.remote_id }}"
+            },
+            {
+              "id": "calendar",
+              "name": "calendar",
+              "type": "string",
+              "value": "={{ $json.body.calendar }}"
+            },
+            {
+              "id": "start-day",
+              "name": "start_day",
+              "type": "string",
+              "value": "={{ $json.body.start_day }}"
+            },
+            {
+              "id": "end-day",
+              "name": "end_day",
+              "type": "string",
+              "value": "={{ $json.body.end_day }}"
+            },
+            {
+              "id": "event",
+              "name": "event",
+              "type": "object",
+              "value": "={{ $json.body.event ?? {} }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "map-teamup-event",
+      "name": "Map Teamup event",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        250,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "={{ ({lookup:'GET',get:'GET',update:'PUT',delete:'DELETE'})[$json.operation] }}",
+        "url": "={{ 'https://api.teamup.com/' + encodeURIComponent($json.calendar) + '/events' + (['get','update','delete'].includes($json.operation) ? '/' + encodeURIComponent($json.id) : '') + '?' + ({lookup:'startDate=' + $json.start_day + '&endDate=' + $json.end_day + '&format=html', get:'format=html', update:'inputFormat=html&format=html', delete:'version=' + encodeURIComponent($json.event.version)})[$json.operation] }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": "={{ $json.operation === 'update' }}",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.event) }}",
+        "options": {
+          "timeout": 12000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "autodetect"
+            }
+          }
+        }
+      },
+      "id": "teamup-events",
+      "name": "Teamup events",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        510,
+        200
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "name": "Teamup calendar credentials"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $('Map Teamup event').item.json.operation === 'lookup' && $json.statusCode === 200 && Array.isArray($json.body?.events) ? (()=>{const matches=$json.body.events.filter(e=>e.remote_id===$('Map Teamup event').item.json.remote_id && !e.delete_dt);return {status:matches.length===1?200:matches.length===0?404:409,matched:matches.length===1,body:{event:matches[0]}};})() : {status:$json.statusCode,body:$json.body} }}",
+        "options": {}
+      },
+      "id": "respond",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        770,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "CRM calendar job": {
+      "main": [
+        [
+          {
+            "node": "Map Teamup event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map Teamup event": {
+      "main": [
+        [
+          {
+            "node": "Teamup events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Teamup events": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}

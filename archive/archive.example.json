@@ -1,0 +1,8 @@
+{
+  "origin": "https://crm.example.com",
+  "root": "C:\\Users\\Office\\Sync\\04 ASB_LEADS",
+  "token": "replace-with-machine-archive-token",
+  "logFile": "C:\\Users\\Office\\AppData\\Local\\Solana4U\\archive.log",
+  "pollSeconds": 30,
+  "allowLoopback": false
+}

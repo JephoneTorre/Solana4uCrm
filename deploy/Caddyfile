@@ -1,0 +1,39 @@
+{$CRM_DOMAIN} {
+    encode zstd gzip
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Frame-Options DENY
+    }
+    @teamup {
+        method POST
+        path /webhook/teamup-changes
+    }
+    handle @teamup {
+        request_body {
+            max_size 450KB
+        }
+        reverse_proxy n8n:5678
+    }
+    @directTeamup {
+        method POST
+        path /api/teamup/webhook
+    }
+    handle @directTeamup {
+        request_body {
+            max_size 450KB
+        }
+        reverse_proxy crm:3000
+    }
+    @private path /api/internal /api/internal/* /webhook /webhook/* /webhook-test /webhook-test/*
+    handle @private {
+        respond 404
+    }
+    handle {
+        request_body {
+            max_size 100KB
+        }
+        reverse_proxy crm:3000
+    }
+}

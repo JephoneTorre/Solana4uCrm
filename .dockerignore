@@ -1,0 +1,12 @@
+.tools
+.node.zip
+.next
+next-env.d.ts
+*.tsbuildinfo
+.crm-demo
+node_modules
+test-results
+playwright-report
+.git
+.env*
+archive.local.json

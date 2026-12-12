@@ -1,0 +1,129 @@
+{
+  "name": "Solana4U | Teamup webhook relay",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "teamup-changes",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "teamup-changes-trigger",
+      "name": "Teamup signed webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "teamup-changes"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst bytes = await this.helpers.getBinaryDataBuffer(0, 'data');\nreturn [{json:{raw:bytes.toString('base64'),signature:item.json.headers['teamup-signature'] ?? ''}}];"
+      },
+      "id": "read-exact-webhook-bytes",
+      "name": "Read exact webhook bytes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://crm:3000/api/internal/teamup-inbound",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 6500,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "verify-and-queue-in-crm",
+      "name": "Verify and queue in CRM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        510,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "CRM worker bearer token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      },
+      "id": "respond",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        760,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Teamup signed webhook": {
+      "main": [
+        [
+          {
+            "node": "Read exact webhook bytes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read exact webhook bytes": {
+      "main": [
+        [
+          {
+            "node": "Verify and queue in CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify and queue in CRM": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}

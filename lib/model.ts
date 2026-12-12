@@ -1,0 +1,27 @@
+export const stages = ['Inquiry','Site Assessment','Proposal','Follow-up','Follow-up Visit','Closed Won','Closed Lost'] as const;
+export const roles = ['Admin','Sales/Intake','Dispatch','Engineer'] as const;
+export const demoPassword = 'Solana4U-Demo!';
+export const taskStatuses = ['To Do','In Progress','Pending','Done'] as const;
+export const proposalStatuses = ['Draft','Sent','Accepted','Declined'] as const;
+export const sources = ['Messenger','Phone','Walk-in'] as const;
+export const visitKinds = ['Site Assessment','Follow-up Visit'] as const;
+export const draftFields = {name:'Client name',contact:'Phone or email',address:'Site address',interest:'Product interest',notes:'Inquiry notes',proposed_visit:'Proposed date or time'};
+export const demoMessage = 'Name: Elena Ramos\nContact: 0917 000 1042\nAddress: Pavia, Iloilo\nInterest: 5 kW hybrid solar\nNotes: Please send an estimate. I can share my electric bill.\nVisit: Next Saturday morning';
+
+export type Role = typeof roles[number];
+export type Employee = {id:string; email:string; name:string; role:Role; active:boolean};
+export type Calendar = {id:number;label:string};
+export type Client = {id:string; isb:string; name:string; contact:string; address:string; interest:string; stage:typeof stages[number]; owner:string|null; next_action:string; archive_folder:string|null};
+export type Draft = Record<keyof typeof draftFields,string> & {uncertain:string[]};
+export type Inquiry = {id:string; client_id:string|null; source:typeof sources[number]; raw_text:string; draft:Draft; created_at:string};
+export type Task = {id:string; client_id:string; title:string; assignee:string; status:typeof taskStatuses[number]; due_date:string|null; pending_reason:string|null; next_check:string|null};
+export type Visit = {id:string; client_id:string; kind:typeof visitKinds[number]; engineer:string; calendar_ids:number[]; starts_at:string; ends_at:string; address:string; notes:string; status:'Tentative'|'Scheduled'|'Cancelled'; sync_status:'Not scheduled'|'Queued'|'Synced'|'Error'; sync_error:string|null; teamup_calendar_id:string|null; teamup_id:string|null; teamup_version:string|null; revision:string; remote_title:string|null; remote_engineer:string|null; assessment?:Record<string,unknown>};
+export type ClientFile = {id:string; client_id:string|null; inquiry_id:string|null; calendar_event_id?:string|null; uploader:string; name:string; object_key:string; size_bytes:number; available:boolean; archive_status:string; archived_path:string|null; created_at:string};
+export type Proposal = {id:string; client_id:string; title:string; amount:number|null; status:typeof proposalStatuses[number]; notes:string};
+export type Activity = {id:number; client_id:string|null; actor:string|null; entity:string; action:string; entity_id:string; changes:Record<string,{from:unknown;to:unknown}>; created_at:string};
+export type Job = {id:string; kind:'archive'|'teamup'|'inbound'|'calendar-write'|'calendar-read'|'calendar-scan'; resource_id:string; state:string; error:string|null; attempts:number};
+export type Snapshot = {calendarIds:number[]; employees:Employee[]; clients:Client[]; inquiries:Inquiry[]; tasks:Task[]; visits:Visit[]; files:ClientFile[]; proposals:Proposal[]; activity:Activity[]; jobs:Job[]};
+export const emptyDraft:Draft = {name:'',contact:'',address:'',interest:'',notes:'',proposed_visit:'',uncertain:[]};
+export const manilaDay = (date = new Date()) => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila'}).format(date);
+export const localVisit = (value: string) => new Date(new Date(value).getTime()+8*3600000).toISOString().slice(0,16);
+export const visitLabel = (value: string) => new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date(value));
