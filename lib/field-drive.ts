@@ -1,6 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 
-const folders='application/vnd.google-apps.folder';
+export const driveFolderMime='application/vnd.google-apps.folder';
+const folders=driveFolderMime;
 const metadata='id,name,mimeType,parents,driveId,trashed,appProperties,md5Checksum,capabilities(canAddChildren)';
 const idPattern=/^[A-Za-z0-9_-]{1,200}$/;
 
@@ -26,8 +27,8 @@ export type DriveQueue={
   photo(job:DriveJob,photo:Photo):Promise<Uint8Array>;
 };
 
-class Review extends Error {}
-class DriveError extends Error {
+export class Review extends Error {}
+export class DriveError extends Error {
   readonly status:number;
   constructor(status:number,operation:string) {
     super(`Google Drive ${operation} returned HTTP ${status}.`);
@@ -116,14 +117,15 @@ export class AssessmentDrive {
     await this.checkSharing(item!.id);
   }
 
-  async collection(parent:string) {
+  async collection(parent:string,name='Assessments') {
+    const escapedName=name.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
     const result=await this.call<{files:DriveItem[];nextPageToken?:string;incompleteSearch?:boolean}>('files',{
-      q:`'${driveId(parent)}' in parents and name = 'Assessments' and mimeType = '${folders}' and trashed = false`,
+      q:`'${driveId(parent)}' in parents and name = '${escapedName}' and mimeType = '${folders}' and trashed = false`,
       fields:'nextPageToken,incompleteSearch,files('+metadata+')',supportsAllDrives:'true',includeItemsFromAllDrives:'true',
       ...(this.config.sharedDrive?{corpora:'drive',driveId:this.config.sharedDrive}:{corpora:'user'})
     },'folder search');
     if (result.files.length>1 || result.nextPageToken || result.incompleteSearch) {
-      throw new Review('The client has an ambiguous Assessments folder. Verify and map its Google Drive ID.');
+      throw new Review('The archive folder name is ambiguous. Verify and map its Google Drive ID.');
     }
     return result.files[0] ?? null;
   }
@@ -133,10 +135,27 @@ export class AssessmentDrive {
     return driveId(result.ids[0] ?? '');
   }
 
-  async ensure(id:string,parent:string,name:string,mime:string,marker:string,bytes?:Uint8Array) {
+  private async uploadLarge(item:object,mime:string,bytes:Uint8Array) {
+    const url=new URL('https://www.googleapis.com/upload/drive/v3/files');
+    url.search=new URLSearchParams({uploadType:'resumable',supportsAllDrives:'true',fields:metadata}).toString();
+    const authorization='Bearer '+await this.accessToken();
+    const session=await this.request(url,{method:'POST',signal:AbortSignal.timeout(15000),headers:{
+      Authorization:authorization,'Content-Type':'application/json',
+      'X-Upload-Content-Type':mime,'X-Upload-Content-Length':String(bytes.byteLength)
+    },body:JSON.stringify(item)});
+    if (!session.ok) throw new DriveError(session.status,'upload setup');
+    const location=session.headers.get('location');
+    if (!location || new URL(location).origin!==url.origin) throw new Review('Drive returned an unexpected upload location.');
+    const result=await this.request(location,{method:'PUT',signal:AbortSignal.timeout(85000),redirect:'error',
+      headers:{Authorization:authorization,'Content-Type':mime,'Content-Length':String(bytes.byteLength)},body:new Uint8Array(bytes)});
+    if (!result.ok) throw new DriveError(result.status,'upload');
+    return await result.json() as DriveItem;
+  }
+
+  async ensure(id:string,parent:string,name:string,mime:string,marker:string,bytes?:Uint8Array,property='solana4uAssessment') {
     const validate=(item:DriveItem|null) => {
       if (!item || item.id!==id || item.trashed || item.mimeType!==mime || !item.parents?.includes(parent) ||
-        (item.driveId ?? '')!==(this.config.sharedDrive ?? '') || item.appProperties?.solana4uAssessment!==marker ||
+        (item.driveId ?? '')!==(this.config.sharedDrive ?? '') || item.appProperties?.[property]!==marker ||
         (bytes && item.md5Checksum!==createHash('md5').update(bytes).digest('hex'))) {
         throw new Review('A reserved Drive item differs from the expected archive item. Inspect it before retrying.');
       }
@@ -144,10 +163,11 @@ export class AssessmentDrive {
     };
     const existing=await this.get(id);
     if (existing) return validate(existing);
-    const item={id,name,mimeType:mime,parents:[parent],appProperties:{solana4uAssessment:marker}};
+    const item={id,name,mimeType:mime,parents:[parent],appProperties:{[property]:marker}};
+    const large=bytes && bytes.byteLength>5_000_000;
     const params:Record<string,string>={fields:metadata,supportsAllDrives:'true'};
     let init:RequestInit={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(item)};
-    if (bytes) {
+    if (bytes && !large) {
       const boundary=randomUUID();
       const prefix=Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(item)}\r\n--${boundary}\r\nContent-Type: ${mime}\r\n\r\n`);
       const suffix=Buffer.from(`\r\n--${boundary}--\r\n`);
@@ -155,7 +175,8 @@ export class AssessmentDrive {
         body:new Uint8Array(Buffer.concat([prefix,bytes,suffix]))};
       params.uploadType='multipart';
     }
-    try {return validate(await this.call<DriveItem>('files',params,'creation',init,!!bytes));}
+    try {return validate(large ? await this.uploadLarge(item,mime,bytes) :
+      await this.call<DriveItem>('files',params,'creation',init,!!bytes));}
     catch(error) {
       if (error instanceof DriveError && error.status===409) {
         const received=await this.get(id);

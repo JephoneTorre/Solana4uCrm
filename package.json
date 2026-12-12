@@ -19,11 +19,13 @@
     "@supabase/ssr": "^0.7.0",
     "@supabase/supabase-js": "^2.89.0",
     "@tailwindcss/postcss": "^4.3.5",
+    "@twilio/voice-sdk": "^2.19.1",
     "lucide-react": "^1.88.0",
     "next": "^16.1.6",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "tailwindcss": "^4.3.5",
+    "twilio": "^6.4.0",
     "zod": "^4.3.0"
   },
   "devDependencies": {

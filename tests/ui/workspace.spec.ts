@@ -54,8 +54,29 @@ test('view-only staff can read the progress of an assigned client',async ({page}
   const cards=page.getByRole('list',{name:'Client records'});
   await expect(cards.getByRole('button',{name:'Elena Ramos',exact:true})).toHaveCount(0);
   await cards.getByRole('button',{name:'Guevarra Residence',exact:true}).click();
+  await expect(page.getByRole('link',{name:'Call client',exact:true})).toHaveAttribute('href','tel:09170001039');
   await expect(page.locator('[aria-current="step"]')).toContainText('Site Assessment');
   await expect(page.getByRole('button',{name:'Update stage'})).toHaveCount(0);
+});
+
+test('the browser call button requests a call by client ID and shows a setup failure in the CRM',async ({page},info)=>{
+  await page.route('**/api/snapshot',async route=>{
+    const response=await route.fetch();
+    const snapshot=await response.json();
+    await route.fulfill({response,json:{...snapshot,browserVoiceEnabled:true}});
+  });
+  await login(page);
+  if(info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Clients',exact:true}).click();
+  await page.getByRole('button',{name:'Elena Ramos',exact:true}).click();
+  const request=page.waitForRequest('**/api/clients/20000000-0000-4000-8000-000000000001/call');
+  await page.getByRole('button',{name:'Call client',exact:true}).click();
+  expect((await request).postDataJSON()).toEqual({});
+  const dialog=page.getByRole('dialog',{name:'Call Elena Ramos'});
+  await expect(dialog.getByText('+639170001042',{exact:true})).toBeVisible();
+  await expect(dialog.getByRole('alert')).toHaveText('Browser calling is not configured.');
+  await dialog.getByRole('button',{name:'Close',exact:true}).click();
+  await expect(dialog).toBeHidden();
 });
 
 test('calendar cards switch views and view-only staff cannot edit events',async ({page},info)=>{

@@ -4,11 +4,16 @@ The CRM, Supabase migrations, and n8n workflow are in `C:\Users\Solana4U Inc\Doc
 
 ## Supabase and CRM staging
 
-1. Start with an isolated CRM staging deployment and Supabase project. Apply the CRM migrations through `202612120014_field_assessments.sql`. Deploy the CRM with its standard Supabase settings. Give the mobile app the same project URL and publishable key.
+1. Start with an isolated CRM staging deployment and Supabase project. Apply the CRM migrations through `202612120016_field_directory_uploads.sql`. Deploy the CRM with its standard Supabase settings. Give the mobile app the same project URL and publishable key.
 2. In CRM Settings, approve a test **Engineer** and office staff member with **Dispatch**, **Sales/Intake**, or **Admin** access. Use fabricated clients. Give the engineer a **Scheduled** Site Assessment and a **Scheduled** Follow-up Visit on the same ISB. Assign another visit for that ISB to a second engineer. Teamup-only events need a linked CRM Visit ID before they can become app assignments.
 3. The **Assessments** tab shows finalized assessments and legacy text-only assessments. Field submissions have one record per Visit ID. Reassigning a visit before submission invalidates the former engineer’s server draft. The phone stores unsaved files in Android’s app-private storage and accepts up to 12 images, 10 MB each.
 4. Office staff can open the assessment while Drive is unavailable. An Admin can retry an errored or review-state job in the tab. Removed or replaced draft objects may remain in the private bucket without an authorized read path. If clearing older drafts, use the Storage API and delete only verified unreferenced objects under the company’s retention policy.
 
+## Client directory and general uploads
+
+The mobile Client Cards directory reads all CRM clients and ISB cards from Teamup calendars visible to the employee. It exposes the client name, ISB, date, and address. Imported Teamup descriptions stay out of the field directory.
+
+On a card, **Upload files or pictures** records the attachment in the existing private CRM Files workflow. On a Teamup-only card it attaches to the selected event. Office staff can find the attachment in the imported card's Files tab once the CRM view refreshes. When staff link that event to a CRM client, its field attachments move onto the linked client's Files tab. Assigned-visit assessment submissions continue to use the separate Assessments and Google Drive workflow.
 ## Authorize the company Drive
 
 1. In the company Google Cloud project, enable Drive API and configure a Workspace-approved OAuth web client for the company’s dedicated automation account. Grant the account write access to the intended staging root. Request offline consent using `access_type=offline` and Drive scope `https://www.googleapis.com/auth/drive` so it can inspect and reuse existing folders. Limit the account’s Drive membership and access to the intended archive area. Use the registered redirect URI and the Google authorization-code exchange to obtain a refresh token. [Google OAuth server guide](https://developers.google.com/identity/protocols/oauth2/web-server)

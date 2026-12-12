@@ -22,6 +22,23 @@ export type Activity = {id:number; client_id:string|null; actor:string|null; ent
 export type Job = {id:string; kind:'archive'|'teamup'|'inbound'|'calendar-write'|'calendar-read'|'calendar-scan'; resource_id:string; state:string; error:string|null; attempts:number};
 export type Snapshot = {calendarIds:number[]; employees:Employee[]; clients:Client[]; inquiries:Inquiry[]; tasks:Task[]; visits:Visit[]; files:ClientFile[]; proposals:Proposal[]; activity:Activity[]; jobs:Job[]};
 export const emptyDraft:Draft = {name:'',contact:'',address:'',interest:'',notes:'',proposed_visit:'',uncertain:[]};
+
+export function clientCallHref(contact:string):string|undefined {
+  const phone=contact.trim();
+  // This free-text field can also contain an email or other contact information.
+  if (!/^\+?(?:\d|\(\d+\))(?:\d|\(\d+\)|[ .-]+(?=[\d(]))*$/.test(phone)) return;
+  const dialable=phone.replace(/[ ().-]/g,'');
+  if (!/^\+?\d{7,15}$/.test(dialable)) return;
+  return 'tel:'+dialable;
+}
+
+export function clientBrowserPhone(contact:string):string|undefined {
+  const phone=clientCallHref(contact)?.slice(4);
+  if (!phone) return;
+  const international=phone.startsWith('0') ? '+63'+phone.slice(1) : phone;
+  if (/^\+63(?:9\d{9}|[2-8]\d{7,9})$/.test(international)) return international;
+}
+
 export const manilaDay = (date = new Date()) => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila'}).format(date);
 export const localVisit = (value: string) => new Date(new Date(value).getTime()+8*3600000).toISOString().slice(0,16);
 export const visitLabel = (value: string) => new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date(value));

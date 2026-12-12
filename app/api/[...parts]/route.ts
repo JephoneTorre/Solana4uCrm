@@ -10,7 +10,8 @@ import {extractDraft,processCalendarJobs,teamupCalendarId} from '../../../lib/in
 import {mirrorRequest,mirrorWebhook,processMirrorJobs,requireCalendarWrites} from '../../../lib/calendar-mirror';
 import {directTeamup} from '../../../lib/teamup-api';
 import {demoPassword,type ClientFile,type Employee,type Snapshot} from '../../../lib/model';
-import {downloadAssessmentPhoto,processAssessmentDrive,verifyAssessmentDrive} from '../../../lib/field-assessments';
+import {clientDriveConfigured,downloadAssessmentPhoto,processCompanyDrive,verifyAssessmentDrive} from '../../../lib/field-assessments';
+import {browserCallWebhook,browserVoiceEnabled,startBrowserCall} from '../../../lib/browser-voice';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -139,6 +140,7 @@ async function route(req:Request,parts:string[]) {
   }
   const method = req.method;
   if (parts[0]==='health' && method==='GET') return json({ok:true,mode:demo()?'demo':'live'});
+  if (parts[0]==='voice' && parts[1]==='twiml' && parts.length===2 && method==='POST') return browserCallWebhook(req);
   if (parts[0]==='teamup' && parts[1]==='webhook' && parts.length===2 && method==='POST') return directInbound(req);
   if (parts[0]==='archive') return archive(req,parts);
   if (parts[0]==='internal' && method==='POST') {
@@ -148,7 +150,7 @@ async function route(req:Request,parts:string[]) {
         try {return json(await verifyAssessmentDrive());}
         catch (error) {throw new HttpError(503,error instanceof Error?error.message:'Drive credential verification failed.');}
       }
-      return json({processed:await processAssessmentDrive()});
+      return json({processed:await processCompanyDrive()});
     }
     if (parts[1]==='teamup-inbound') return inbound(req);
     requireToken(req,'CRM_WORKER_TOKEN');
@@ -161,7 +163,19 @@ async function route(req:Request,parts:string[]) {
   if (method!=='GET') checkOrigin(req);
   if (parts[0]==='auth' && method==='POST' && parts.length===2 && ['login','logout'].includes(parts[1])) return auth(req,parts[1]);
   const session = await employeeSession();
+  if (parts[0]==='clients' && parts[2]==='call' && parts.length===3 && method==='POST') {
+    return json(await startBrowserCall(uuid.parse(parts[1]),session));
+  }
   if (parts[0]==='calendars') return json(await mirrorRequest(method,parts[1],req.url,()=>body(req),session));
+  if (parts[0]==='clients' && parts[2]==='drive' && parts.length===3) {
+    const client=uuid.parse(parts[1]);
+    const connected=clientDriveConfigured();
+    if (method==='GET') return json({connected,status:connected ? await rpc('client_drive_status',{client},session) : null});
+    if (method==='POST' && connected) {
+      if (!await rpc<boolean>('client_drive_retry',{client},session)) throw new HttpError(409,'No Drive jobs need a retry.');
+      return json({});
+    }
+  }
   if (parts[0]==='clients' && method==='GET') {
     if (parts.length===1) return json(await rpc('client_directory',{},session));
     if (parts[1]==='progress' && parts.length===2) {
@@ -201,7 +215,8 @@ async function route(req:Request,parts:string[]) {
     const accountCalendar=/^https:\/\/teamup\.com\/c\/([a-z0-9]+)(?:\/[a-z0-9-]+)?\/?$/i.exec(configuredUrl)?.[1];
     const teamupUrl=!demo() && accountCalendar && accountCalendar===process.env.TEAMUP_CALENDAR_ID?configuredUrl:null;
     const legacyCalendarManaged=await mirroredProvider(demo()?teamupCalendarId():process.env.TEAMUP_CALENDAR_ID);
-    return json({employee:session.employee,demo:demo(),calendars,teamupUrl,teamupCalendar:teamupUrl?process.env.TEAMUP_CALENDAR_ID:null,legacyCalendarManaged,data});
+    return json({employee:session.employee,demo:demo(),calendars,teamupUrl,teamupCalendar:teamupUrl?process.env.TEAMUP_CALENDAR_ID:null,
+      legacyCalendarManaged,browserVoiceEnabled:browserVoiceEnabled(),data});
   }
   if (parts[0]==='extract' && method==='POST') {
     if (session.employee.role==='Engineer') throw new HttpError(403,'Intake access required.');

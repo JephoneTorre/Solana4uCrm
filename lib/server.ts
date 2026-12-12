@@ -44,6 +44,9 @@ export async function demoDatabase() {
       ['public.calendar_permission_refresh_installed()','supabase/migrations/202612100013_calendar_permission_refresh.sql'],
       ['storage.objects','demo/field-storage.sql'],
       ['public.field_assignments()','supabase/migrations/202612120014_field_assessments.sql'],
+      ['public.field_client_card(uuid)','supabase/migrations/202612120015_field_client_cards.sql'],
+      ['public.field_client_directory()','supabase/migrations/202612120016_field_directory_uploads.sql'],
+      ['public.client_drive_claim()','supabase/migrations/202612120017_client_drive.sql'],
       ['public.seed_demo_calendars()','demo/calendars.sql'],
     ];
     for(const [signature,file] of upgrades) {
@@ -127,7 +130,9 @@ const bindings:Record<string,string[]> = {
   claim_calendar_work:[],checkpoint_calendar_write:['job_id','token','progress'],finish_calendar_work:['job_id','token','outcome'],
   field_client_assessments:['client'],field_photo:['assessment','photo'],field_drive_retry:['submission'],
   field_drive_claim:[],field_drive_checkpoint:['submission','lease','progress','collection','needs_create'],
-  field_drive_finish:['submission','lease','outcome','detail']
+  field_drive_finish:['submission','lease','outcome','detail'],
+  client_drive_claim:[],client_drive_reserve:['job','lease','item'],client_drive_finish:['job','lease','outcome','detail','folder'],
+  client_drive_status:['client'],client_drive_retry:['client']
 };
 export async function rpc<T>(name:keyof typeof bindings,args:RpcArgs = {},session?:EmployeeSession):Promise<T> {
   try {
@@ -143,6 +148,9 @@ export async function rpc<T>(name:keyof typeof bindings,args:RpcArgs = {},sessio
     return result.data as T;
   } catch (error) {
     const issue = error as {code?:string;message?:string};
+    if (name.startsWith('client_drive_') && ['PGRST202','42883'].includes(issue.code ?? '')) {
+      throw new HttpError(503,'The Google Drive archive migrations still need to be applied.');
+    }
     if (name.startsWith('field_') && ['PGRST202','42883'].includes(issue.code ?? '')) {
       throw new HttpError(503,'Apply 202612120014_field_assessments.sql to enable field assessments.');
     }

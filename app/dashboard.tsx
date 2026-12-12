@@ -1,15 +1,17 @@
 'use client';
 import {useCallback,useEffect,useState} from 'react';
-import {ArrowLeft,ArrowRight,CalendarDays,Camera,ChevronDown,ClipboardList,Columns3,FolderOpen,Inbox,LayoutDashboard,List,LogOut,Menu,Plus,RefreshCw,Search,Settings,Users} from 'lucide-react';
-import {demoPassword,manilaDay,stages,type Calendar,type Client,type Employee,type Inquiry,type Proposal,type Snapshot,type Task,type Visit} from '../lib/model';
+import {ArrowLeft,ArrowRight,CalendarDays,Camera,ChevronDown,ClipboardList,Columns3,FolderOpen,Inbox,LayoutDashboard,List,LogOut,Menu,Phone,Plus,RefreshCw,Search,Settings,Users} from 'lucide-react';
+import {clientBrowserPhone,clientCallHref,demoPassword,manilaDay,stages,type Calendar,type Client,type Employee,type Inquiry,type Proposal,type Snapshot,type Task,type Visit} from '../lib/model';
 import {api,write,Field,RecordForm,ClientForm,EmployeeForm,FileForm,IntakeForm,ProposalForm,TaskForm,VisitForm} from './forms';
 import {CalendarSetup,CalendarWorkspace} from './calendar-workspace';
 import {ActivityRows,Brand,ClientList,Dialog,Empty,FileRows,MonthCalendar,Section,Stage,TaskRows,VisitRows,cityOf,dateLabel,dayOf,dueOf} from './workspace-ui';
 import {ClientProgress,ClientTeamupDetails,DirectoryCards,DirectoryStage,DirectoryVisits,nextAction} from './client-directory';
 import {filterCards,searchText,type Directory} from '../lib/client-directory';
 import {ClientAssessments} from './client-assessments';
+import {ClientDriveStatus} from './client-drive-status';
+import {BrowserCall} from './browser-call';
 
-type Session = {employee:Employee;demo:boolean;calendars:Calendar[];teamupUrl:string|null;teamupCalendar:string|null;legacyCalendarManaged:boolean;data:Snapshot};
+type Session = {employee:Employee;demo:boolean;calendars:Calendar[];teamupUrl:string|null;teamupCalendar:string|null;legacyCalendarManaged:boolean;browserVoiceEnabled:boolean;data:Snapshot};
 const navigation = {Dashboard:LayoutDashboard,Pipeline:Columns3,'Inbox Review':Inbox,Clients:Users,'My Tasks':ClipboardList,Visits:CalendarDays,Calendars:CalendarDays,Settings};
 type Screen = keyof typeof navigation;
 type ClientTab = 'Overview'|'Progress'|'Tasks'|'Visits'|'Assessments'|'Files'|'Activity';
@@ -150,6 +152,8 @@ export default function Workspace({demo}:{demo:boolean}) {
   const byClient=(id:string)=>data.clients.find(card=>card.id===id);
   const selectedCard=selectedIsb ? directory?.cards.find(card=>card.isb.toLowerCase()===selectedIsb) : undefined;
   const current=clientId?byClient(clientId):selectedCard?.id?byClient(selectedCard.id):undefined;
+  const callHref=current && clientCallHref(current.contact);
+  const browserPhone=session.browserVoiceEnabled && current && clientBrowserPhone(current.contact);
   const imported=selectedCard && !selectedCard.id ? selectedCard : undefined;
   const currentVisits=directory?.cards.find(card=>card.id===current?.id)?.visits ?? [];
   const legacyVisitIds=new Set(data.visits.map(visit=>visit.id));
@@ -243,6 +247,8 @@ export default function Workspace({demo}:{demo:boolean}) {
             <div className="grow"><small>Next action</small><strong>{current.next_action || 'No next action set'}</strong></div>
           </section>
           <div className="actions client-actions">
+            {browserPhone ? <BrowserCall key={current.id} id={current.id} name={current.name} phone={browserPhone}/> :
+              callHref && <a className="button-link" href={callHref}><Phone size={16} aria-hidden="true"/>Call client</a>}
             {!isEngineer && <><button className="primary" onClick={()=>setEditor({kind:'task',client:current})}><Plus size={16}/>Add task</button>
               {tab!=='Visits' && <button onClick={()=>canManageLegacy?setEditor({kind:'visit',client:current}):setTab('Visits')}><CalendarDays size={16}/>Schedule visit</button>}</>}
             <button className={isEngineer?'primary':''} onClick={()=>setEditor({kind:'file',client:current})}>{isEngineer?<Camera size={16}/>:<FolderOpen size={16}/>} {isEngineer?'Upload photos':'Upload file'}</button>
@@ -278,7 +284,10 @@ export default function Workspace({demo}:{demo:boolean}) {
               <button className="compact" onClick={()=>setEditor({kind:'visit',client:current})}><CalendarDays size={16}/>Schedule visit</button>}>
               {showVisits(data.visits.filter(item=>item.client_id===current.id && !mirrored.includes(item.id)),true)}
             </Section>}/></>}
-          {tab==='Files' && <Section title="Client files"><FileRows files={data.files.filter(item=>item.client_id===current.id)} person={person}/></Section>}
+          {tab==='Files' && <Section title="Client files">
+            {!demo && <ClientDriveStatus key={current.id} clientId={current.id} admin={isAdmin}/>}
+            <FileRows files={data.files.filter(item=>item.client_id===current.id)} person={person}/>
+          </Section>}
           {tab==='Activity' && <Section title="Client activity"><ActivityRows items={data.activity.filter(item=>item.client_id===current.id)} client={byClient} employees={data.employees}/></Section>}
         </>:imported ? <>
           <div className="page-head"><div>
@@ -296,7 +305,7 @@ export default function Workspace({demo}:{demo:boolean}) {
           {tab==='Progress' && <ClientProgress key={imported.isb} isb={imported.isb} stage={null} visits={imported.visits} canEdit={false} onSave={refresh}/>}
           {tab==='Visits' && <Section title="Teamup visits"><DirectoryVisits visits={imported.visits} open={openTeamupEvent}/></Section>}
           {tab==='Tasks' && <Section title="Client tasks"><Empty>No client tasks yet.</Empty></Section>}
-          {tab==='Files' && <Section title="Client files"><Empty>No client files yet.</Empty></Section>}
+          {tab==='Files' && <Section title="Client files"><FileRows files={data.files.filter(file=>!file.client_id && file.calendar_event_id && imported.visits.some(visit=>visit.id===file.calendar_event_id))} person={person}/></Section>}
         </>:<>
           <header className="page-head"><div><h1>{screen}</h1><p>{
             screen==='Dashboard'?dateLabel(today)+' · Philippine time':screen==='Pipeline'?'Track leads from inquiry to close.':

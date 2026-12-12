@@ -168,3 +168,22 @@ For a local demo helper test, use `http://127.0.0.1:3000`, `allowLoopback: true`
 ## Solana4U Field Assessment
 
 The Flutter app uses this CRM's Supabase project to list scheduled engineer assignments and submit photos and notes by Visit ID. Open **Assessments** on an ISB card to see saved submissions and their Google Drive status. See [Field Assessment setup](FIELD-ASSESSMENT.md) for project locations, Drive authorization, and acceptance tests.
+
+## Archive client files in Google Drive
+
+Apply the migrations through `202612120019_backfill_client_drive.sql` and configure the account, OAuth credentials, destination folder and private worker as described in [Authorize the company Drive](FIELD-ASSESSMENT.md#authorize-the-company-drive). Set `CRM_CLIENT_DRIVE_ENABLED=true` on the CRM server and run the existing `/api/internal/drive-tick` n8n workflow. `CRM_DRIVE_ENABLED=true` additionally archives submitted field assessments into the client's **Assessments** folder.
+
+For a CRM running on this PC, create a Google Cloud **Desktop app** OAuth client and download its JSON outside the repository. Set `CRM_DRIVE_ROOT_ID` in `.env.local` and run `node deploy/authorize-drive.mjs <desktop-client-json> <drive-account-email>`. Complete consent in the browser. The helper verifies the destination and saves the server credentials in `.env.local`. With `CRM_CLIENT_DRIVE_ENABLED=true` and the CRM running, `npm run worker` can process the Drive queue from this PC in place of the n8n schedule.
+
+Each client gets a folder named with its exact ISB ID under the configured Drive destination. The worker reuses a unique matching folder directly under that destination and verifies its permissions. If the name matches multiple folders, verify the correct folder and map it using `field_drive_folders` before retrying as an Admin. Finalized CRM uploads, including inquiry attachments and calendar-event attachments once linked to the client, go into the client folder. The **Files** tab shows progress and provides the Google Drive link. Drive access follows the destination folder's Google sharing permissions.
+
+The backfill migration queues existing clients and finalized uploads. For a staging check, create a test client with an inquiry attachment, confirm the folder and attachment in Drive, then upload another file from the client's **Files** tab and confirm both uploads are present. CRM contact details, notes, tasks and other structured fields stay in the CRM database.
+
+## Call clients from the browser
+
+1. Apply `202612120018_browser_voice.sql`. The CRM must be available over HTTPS at the configured `PUBLIC_ORIGIN`.
+2. In the company Twilio account, create a TwiML App with Voice Request URL `https://<CRM_DOMAIN>/api/voice/twiml` and method **POST**. Enable outbound calls to the Philippines in Voice Geographic Permissions. Choose an outbound caller ID in international format. Use a voice-enabled Twilio number or verify the company number in Twilio. Test that the intended caller ID displays and connects on the mobile networks you use. [Twilio browser calling](https://www.twilio.com/docs/voice/sdks/javascript) · [Philippines voice guidelines](https://www.twilio.com/en-us/guidelines/ph/voice)
+3. Configure the CRM server with `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_AUTH_TOKEN` (the primary Auth Token for webhook validation), `TWILIO_VOICE_APP_SID`, and `TWILIO_VOICE_CALLER_ID`. Use a server-side secret store or private deployment environment. Set `CRM_BROWSER_VOICE_ENABLED=true` and redeploy the CRM.
+4. Add a test client with a Philippine mobile or area-code landline number you control. Open its record in the live CRM, select **Call client**, and allow microphone access. Verify audio in both directions, the displayed caller ID, and **End call**. Twilio bills connected call legs under its [Philippines rates](https://www.twilio.com/en-us/voice/pricing/ph).
+
+The browser uses a short-lived authorization tied to the employee and the saved CRM number. Provider callbacks must be signed by Twilio. Demo mode and installations without Twilio configuration keep the device-dialer link.
