@@ -7,7 +7,7 @@ import {
 } from '../../../lib/server';
 import {approvalSchema,extractionSchema,passwordSignInSchema,writeSchema} from '../../../lib/validation';
 import {extractDraft,processCalendarJobs,teamupCalendarId} from '../../../lib/integrations';
-import {mirrorRequest,mirrorWebhook,processMirrorJobs,requireCalendarWrites} from '../../../lib/calendar-mirror';
+import {mirrorRequest,mirrorWebhook,processMirrorJobs,requireCalendarWrites,uploadCalendarDescriptionImage} from '../../../lib/calendar-mirror';
 import {directTeamup} from '../../../lib/teamup-api';
 import {demoPassword,type ClientFile,type Employee,type Snapshot} from '../../../lib/model';
 import {clientDriveConfigured,downloadAssessmentPhoto,processCompanyDrive,verifyAssessmentDrive} from '../../../lib/field-assessments';
@@ -163,6 +163,9 @@ async function route(req:Request,parts:string[]) {
   if (method!=='GET') checkOrigin(req);
   if (parts[0]==='auth' && method==='POST' && parts.length===2 && ['login','logout'].includes(parts[1])) return auth(req,parts[1]);
   const session = await employeeSession();
+  if (parts[0]==='calendars' && parts[1]==='description-image' && parts.length===2 && method==='POST') {
+    return json(await uploadCalendarDescriptionImage(req,session));
+  }
   if (parts[0]==='clients' && parts[2]==='call' && parts.length===3 && method==='POST') {
     return json(await startBrowserCall(uuid.parse(parts[1]),session));
   }

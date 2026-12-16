@@ -1,18 +1,21 @@
 'use client';
 import {useCallback,useEffect,useState} from 'react';
-import {ArrowLeft,ArrowRight,CalendarDays,Camera,ChevronDown,ClipboardList,Columns3,FolderOpen,Inbox,LayoutDashboard,List,LogOut,Menu,Phone,Plus,RefreshCw,Search,Settings,Users} from 'lucide-react';
+import {ArrowLeft,ArrowRight,CalendarDays,Camera,ChevronDown,ClipboardList,Columns3,FileText,FolderOpen,Inbox,LayoutDashboard,List,LogOut,MapPin,Menu,PanelLeftClose,PanelLeftOpen,Phone,Plus,RefreshCw,Search,Settings,Users} from 'lucide-react';
 import {clientBrowserPhone,clientCallHref,demoPassword,manilaDay,stages,type Calendar,type Client,type Employee,type Inquiry,type Proposal,type Snapshot,type Task,type Visit} from '../lib/model';
 import {api,write,Field,RecordForm,ClientForm,EmployeeForm,FileForm,IntakeForm,ProposalForm,TaskForm,VisitForm} from './forms';
 import {CalendarSetup,CalendarWorkspace} from './calendar-workspace';
 import {ActivityRows,Brand,ClientList,Dialog,Empty,FileRows,MonthCalendar,Section,Stage,TaskRows,VisitRows,cityOf,dateLabel,dayOf,dueOf} from './workspace-ui';
-import {ClientProgress,ClientTeamupDetails,DirectoryCards,DirectoryStage,DirectoryVisits,nextAction} from './client-directory';
+import {ClientProgress,ClientTeamupDetails,DirectoryCards,DirectoryVisits,nextAction} from './client-directory';
 import {filterCards,searchText,type Directory} from '../lib/client-directory';
 import {ClientAssessments} from './client-assessments';
 import {ClientDriveStatus} from './client-drive-status';
 import {BrowserCall} from './browser-call';
+import {InstallationReminders} from './installation-reminders';
+import {QuotationWorkspace} from './quotation-workspace';
+import {isBoolean,useWorkspacePreference} from './workspace-preferences';
 
 type Session = {employee:Employee;demo:boolean;calendars:Calendar[];teamupUrl:string|null;teamupCalendar:string|null;legacyCalendarManaged:boolean;browserVoiceEnabled:boolean;data:Snapshot};
-const navigation = {Dashboard:LayoutDashboard,Pipeline:Columns3,'Inbox Review':Inbox,Clients:Users,'My Tasks':ClipboardList,Visits:CalendarDays,Calendars:CalendarDays,Settings};
+const navigation = {Dashboard:LayoutDashboard,Pipeline:Columns3,'Inbox Review':Inbox,Clients:Users,Quotations:FileText,'My Tasks':ClipboardList,Visits:MapPin,Calendars:CalendarDays,Settings};
 type Screen = keyof typeof navigation;
 type ClientTab = 'Overview'|'Progress'|'Tasks'|'Visits'|'Assessments'|'Files'|'Activity';
 type Editor = {kind:'intake';review?:Inquiry}|{kind:'client'|'file';client:Client}|{kind:'pick-task'|'employee'}|{kind:'pick-visit';day?:string}|
@@ -83,7 +86,9 @@ export default function Workspace({demo}:{demo:boolean}) {
     }
   },[]);
   const employeeId=session?.employee.id;
-  const directoryActive=screen==='Clients' || Boolean(clientId || selectedIsb);
+  const preferenceScope=employeeId?'solana4u:'+(session?.demo?'demo':'live')+':'+employeeId:undefined;
+  const [sidebarCollapsed,setSidebarCollapsed]=useWorkspacePreference(preferenceScope && preferenceScope+':sidebar',false,isBoolean);
+  const directoryActive=screen==='Clients' || screen==='Quotations' || Boolean(clientId || selectedIsb);
   useEffect(()=>{
     if (!employeeId || !directoryActive) return;
     let active=true;
@@ -181,7 +186,8 @@ export default function Workspace({demo}:{demo:boolean}) {
   };
   const nav=<nav aria-label="Workspace">{(Object.keys(navigation) as Screen[]).filter(item=>(isAdmin || item!=='Settings') && (!isEngineer || item!=='Inbox Review')).map(item=>{
     const Icon=navigation[item];const selected=item===(current?'Clients':screen);
-    return <button key={item} aria-current={selected?'page':undefined} onClick={()=>navigate(item)}><Icon size={19}/>{item}</button>;
+    return <button key={item} aria-label={item} title={item} aria-current={selected?'page':undefined} onClick={()=>navigate(item)}>
+      <Icon size={19} aria-hidden="true"/><span className="nav-label">{item}</span></button>;
   })}</nav>;
   const showTasks=(tasks:Task[],showClient=true)=><TaskRows tasks={tasks} client={byClient} person={person} open={id=>open(id,'Tasks')} showClient={showClient} busy={busy}
     edit={task=>{const card=byClient(task.client_id);if(card)setEditor({kind:'task',client:card,task});}}
@@ -206,9 +212,20 @@ export default function Workspace({demo}:{demo:boolean}) {
   const labels:Record<Editor['kind'],string>={intake:editor?.kind==='intake' && editor.review?'Review inquiry':'New inquiry',client:'Edit client',
     task:editor?.kind==='task' && editor.task?'Update task':'Add task','pick-task':'Choose a client','pick-visit':'Choose a client',visit:editor?.kind==='visit' && editor.visit?'Edit visit':'Schedule visit',
     cancel:'Cancel visit',file:isEngineer?'Upload photos':'Upload file',proposal:'Proposal',employee:'Approve employee'};
-  return <div className="shell">
+  return <div className="shell" data-sidebar-collapsed={sidebarCollapsed}>
     <a className="skip-link" href="#main-content">Skip to content</a>
-    <aside className="sidebar"><Brand compact/>{nav}<div className="sidebar-footer">Panay &amp; Guimaras</div></aside>
+    <aside className="sidebar">
+      <div className="sidebar-head">
+        <Brand compact/>
+        <button className="sidebar-toggle icon-button" type="button" aria-expanded={!sidebarCollapsed} aria-controls="desktop-workspace-nav"
+          aria-label={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'} title={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'}
+          onClick={()=>setSidebarCollapsed(!sidebarCollapsed)}>
+          {sidebarCollapsed?<PanelLeftOpen size={19} aria-hidden="true"/>:<PanelLeftClose size={19} aria-hidden="true"/>}
+        </button>
+      </div>
+      <div id="desktop-workspace-nav">{nav}</div>
+      <div className="sidebar-footer">Panay &amp; Guimaras</div>
+    </aside>
     <div className="workspace">
       <header className="topbar">
         <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={()=>setNavOpen(true)}><Menu size={21}/></button>
@@ -296,7 +313,7 @@ export default function Workspace({demo}:{demo:boolean}) {
             <p>{cityOf(imported.address)}</p>
           </div></div>
           <section className="client-summary panel" aria-label="Client summary">
-            <div><small>Stage</small><DirectoryStage stage={imported.stage}/></div><div><small>Assigned to</small><strong>Unassigned</strong></div>
+            <div><small>Assigned to</small><strong>Unassigned</strong></div>
             <div className="grow"><small>Next action</small><strong>{nextAction(imported)}</strong></div>
           </section>
           <ClientTeamupDetails key={'teamup-'+imported.isb} visits={imported.visits} open={openTeamupEvent}/>
@@ -310,6 +327,7 @@ export default function Workspace({demo}:{demo:boolean}) {
           <header className="page-head"><div><h1>{screen}</h1><p>{
             screen==='Dashboard'?dateLabel(today)+' · Philippine time':screen==='Pipeline'?'Track leads from inquiry to close.':
             screen==='Inbox Review'?'Review inquiries and match them to client records.':screen==='Clients'?'Browse the ISB client inventory.':
+            screen==='Quotations'?'Calculate package costs and generate a quotation draft.':
             screen==='My Tasks'?'Work assigned to '+employee.name+'.':screen==='Visits'?'Visit agenda · Philippine time':
             screen==='Calendars'?'Teamup calendars · Philippine time':'Manage employee access and integration jobs.'
           }</p></div>{screen==='My Tasks' && !isEngineer && <button className="primary" onClick={()=>setEditor({kind:'pick-task'})}><Plus size={16}/>Assign task</button>}
@@ -317,6 +335,7 @@ export default function Workspace({demo}:{demo:boolean}) {
             {screen==='Calendars' && <button onClick={()=>isAdmin?navigate('Settings'):setCalendarAccessOpen(true)}>
               <Settings size={16}/>Teamup connections
             </button>}</header>
+          {screen==='Quotations' && <QuotationWorkspace clients={directory?.cards} directoryError={directoryError}/>}
           {screen==='Dashboard' && <>
             <section aria-labelledby="next-actions"><div className="section-title"><h2 id="next-actions">Next actions</h2></div>
               <div className="two-columns">
@@ -332,6 +351,7 @@ export default function Workspace({demo}:{demo:boolean}) {
               {pending.length?<ul className="record-list">{pending.slice(0,4).map(item=><li className="record" key={item.id}><div className="grow"><strong>{item.draft.name || 'Unnamed inquiry'}</strong><p className="record-meta">{item.source} · {dateLabel(item.created_at)}</p></div>
                 <button className="compact" onClick={()=>setEditor({kind:'intake',review:item})}>Review inquiry</button></li>)}</ul>:<Empty>No inquiries waiting for review.</Empty>}
             </Section>}
+            <InstallationReminders key={employee.id} open={openTeamupEvent} refreshVersion={directoryVersion}/>
             <Section title="Recent activity"><ActivityRows items={data.activity.slice(0,6)} client={byClient} employees={data.employees} open={open}/></Section>
           </>}
           {screen==='Pipeline' && <>
@@ -353,7 +373,7 @@ export default function Workspace({demo}:{demo:boolean}) {
           {screen==='Clients' && <>
             <div className="filter-bar directory-filters"><div className="filters">
               <Field title="Stage"><select value={directoryStage} onChange={event=>setDirectoryStage(event.target.value)}>
-                <option value="all">All stages</option><option value="active">Active</option><option value="unconfirmed">Status to confirm</option>
+                <option value="all">All stages</option><option value="active">Active</option>
                 {stages.map(item=><option key={item}>{item}</option>)}
               </select></Field>
               <Field title="Calendar"><select value={directoryCalendar} onChange={event=>setDirectoryCalendar(event.target.value)}>
@@ -406,7 +426,7 @@ export default function Workspace({demo}:{demo:boolean}) {
             </> : (agendaDays.length?agendaDays.map(date=><Section title={date===today?'Today · '+dateLabel(date):dateLabel(date)} key={date}>
               {showVisits(agenda.filter(visit=>dayOf(visit.starts_at)===date))}</Section>):<Section title="Visit agenda"><Empty>No visits match these filters.</Empty></Section>)}
           </>}
-          {screen==='Calendars' && <CalendarWorkspace clients={data.clients} sharedEvent={sharedEvent}
+          {screen==='Calendars' && <CalendarWorkspace clients={data.clients} sharedEvent={sharedEvent} preferenceKey={preferenceScope && preferenceScope+':calendars'}
             onOpenShared={()=>setSharedEvent(undefined)} onChange={()=>void refresh()}/>}
           {screen==='Settings' && isAdmin && <>
             <CalendarSetup/>

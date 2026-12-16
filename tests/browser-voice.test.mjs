@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import {PGlite} from '@electric-sql/pglite';
-import {clientBrowserPhone} from '../lib/model.ts';
+import {clientBrowserPhone,descriptionPhoneLinks} from '../lib/model.ts';
 
 test('browser calling accepts full Philippine numbers saved on CRM clients',()=>{
   assert.equal(clientBrowserPhone('0917 000 1042'),'+639170001042');
@@ -11,6 +11,19 @@ test('browser calling accepts full Philippine numbers saved on CRM clients',()=>
   for (const contact of ['client@example.test','123','0900 111 222','+1 202 555 0100','0917 000 1042 / 0918 000 1043']) {
     assert.equal(clientBrowserPhone(contact),undefined);
   }
+});
+
+test('calendar descriptions link phone numbers without linking ISBs, dates or coordinates',()=>{
+  const notes='ISB-09170001042\nAppointment 02-15-2026 at 10.716998, 122.563947\nMobile: 0917 000-1042 or +63 (917) 000-1042\nOffice: (033) 335-1234\nText: 63918\u00a0000–1043';
+  assert.deepEqual(descriptionPhoneLinks(notes),[
+    {label:'0917 000-1042',href:'tel:+639170001042'},
+    {label:'(033) 335-1234',href:'tel:+63333351234'},
+    {label:'63918 000-1043',href:'tel:+639180001043'}
+  ]);
+  assert.deepEqual(descriptionPhoneLinks('Contact no.: 919 000 1044'),[
+    {label:'919 000 1044',href:'tel:+639190001044'}
+  ]);
+  assert.deepEqual(descriptionPhoneLinks('ISB_09170001042 · ISB-09170001043 · 12/15/2026 · 122.563947'),[]);
 });
 
 test('only the issuing employee and one provider call can redeem an unexpired call intent',async t=>{

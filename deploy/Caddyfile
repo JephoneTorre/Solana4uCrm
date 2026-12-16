@@ -30,6 +30,16 @@
     handle @private {
         respond 404
     }
+    @descriptionImage {
+        method POST
+        path /api/calendars/description-image
+    }
+    handle @descriptionImage {
+        request_body {
+            max_size 10MiB
+        }
+        reverse_proxy crm:3000
+    }
     handle {
         request_body {
             max_size 100KB

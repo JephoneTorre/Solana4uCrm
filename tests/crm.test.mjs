@@ -306,8 +306,9 @@ test('CRM HTTP sample flow, access controls and durable integrations',async t=>{
     assert.equal(permission.events.length,6);
     assert.ok(permission.connections.every(connection=>!connection.can_edit && connection.provider_id===undefined));
     const create={op:'save',request_id:'f9939441-e206-4e84-b0b1-a9095d13070e',calendar_id:'residential',client_id:client,details};
-    const residentialId=(await action(create)).id;
-    assert.equal((await action(create)).id,residentialId);
+    const {id:residentialId,sync}=await action(create);
+    assert.deepEqual(sync,{status:'Synced'});
+    assert.deepEqual(await action(create),{id:residentialId,sync:{status:'Synced'}});
     const technicalId=(await action({op:'save',calendar_id:'technical',client_id:client,details:{...details,title:'Follow-up visit'}})).id;
     const moveTarget=(await action({op:'save',calendar_id:'services',details:{...details,title:'Partial move test'}})).id;
     const linked=(await expect(range+'&client='+client,undefined,dispatcher,200)).events;

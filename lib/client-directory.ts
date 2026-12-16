@@ -18,8 +18,7 @@ export const searchText = (value:string) => value.normalize('NFD').replace(/\p{D
 export function filterCards(cards:DirectoryCard[],query:string,stage:string,calendar:string,owner:string) {
   const search=searchText(query);
   return cards.filter(card=>
-    (stage==='all' || (stage==='active' && !isClosed(card.stage))
-      || (stage==='unconfirmed' && card.stage===null) || card.stage===stage)
+    (stage==='all' || (stage==='active' && !isClosed(card.stage)) || card.stage===stage)
     && (!calendar || card.visits.some(visit=>visit.calendar_id===calendar))
     && (!owner || (owner==='unassigned' ? !card.owner : card.owner===owner))
     && [card.isb,card.name,card.address].some(value=>searchText(value).includes(search)));

@@ -9,10 +9,6 @@ import {CalendarEventAttachments,CalendarEventInformation,CalendarEventSummary} 
 import {api,Field,RecordForm,write} from './forms';
 import {cityOf,dateLabel,Empty,Section,Stage,timeLabel} from './workspace-ui';
 
-export function DirectoryStage({stage}:{stage:DirectoryCard['stage']}) {
-  return stage?<Stage stage={stage}/>:<span className="stage stage-unconfirmed"><i aria-hidden/>Status to confirm</span>;
-}
-
 const momentDate=new Intl.DateTimeFormat('en-PH',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Manila'});
 const showDate=(value:string)=>value.length===10?dateLabel(value):momentDate.format(new Date(value));
 const appointmentLabel=(visit:DirectoryVisit)=>visit.all_day?dateLabel(visit.start)+' · All day':showDate(visit.start);
@@ -26,7 +22,7 @@ export function DirectoryCards({cards,person,open,filtered}:{cards:DirectoryCard
   return <ul className="directory-grid" aria-label="Client records">{cards.map(card=>{
     const upcoming=nextVisit(card.visits);
     return <li key={card.isb.toLowerCase()} className="directory-card">
-      <div className="directory-card-top"><span className="isb id-chip">{card.isb}</span><DirectoryStage stage={card.stage}/></div>
+      <div className="directory-card-top"><span className="isb id-chip">{card.isb}</span>{card.stage && <Stage stage={card.stage}/>}</div>
       <h2><button className="record-title directory-open" onClick={()=>open(card)}>{cardName(card)}<ArrowUpRight size={17} aria-hidden/></button></h2>
       <div className="directory-meta"><span><MapPin size={15} aria-hidden/>{cityOf(card.address)}</span><span><UserRound size={15} aria-hidden/>{person(card.owner)}</span></div>
       {card.id && <div className="directory-action"><small>Next action</small><strong>{nextAction(card)}</strong></div>}
@@ -143,7 +139,6 @@ export function ClientProgress({isb,stage,visits,client,canEdit,onSave}:{
         <Field title="Stage" wide><select name="stage" defaultValue={stage ?? ''} required>{stages.map(step=><option key={step}>{step}</option>)}</select></Field>
         <Field title="Milestone note (optional)" wide><textarea name="note" maxLength={500} rows={2}/></Field>
       </RecordForm>}
-      {stage===null && <p className="muted progress-status">Status to confirm</p>}
       <ol className="progress-steps">{progressSteps(stage,milestones ?? []).map(({label,state,milestone})=>
         <li key={label} className={'progress-step '+state} aria-current={state==='current'?'step':undefined}>
           <span className="progress-dot" aria-hidden>{state==='complete'?<Check size={15}/>:state==='current' && <span/>}</span>

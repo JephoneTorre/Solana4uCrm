@@ -10,6 +10,120 @@ async function login(page:Page,email='intake@example.test') {
   await expect(page.getByRole('heading',{name:'Dashboard',exact:true})).toBeVisible({timeout:15000});
 }
 
+test('the sidebar and calendar selections are remembered',async ({page},info)=>{
+  await login(page,'dispatch@example.test');
+  const phone=info.project.name==='phone';
+  const navigate=async (name:string)=>{
+    if (phone) await page.getByRole('button',{name:'Open navigation'}).click();
+    await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name,exact:true}).click();
+  };
+  if (!phone) {
+    const sidebar=page.locator('.sidebar');
+    const expanded=await sidebar.evaluate(element=>element.getBoundingClientRect().width);
+    await page.getByRole('button',{name:'Collapse sidebar'}).click();
+    await expect(page.getByRole('button',{name:'Expand sidebar'})).toHaveAttribute('aria-expanded','false');
+    expect(await sidebar.evaluate(element=>element.getBoundingClientRect().width)).toBeLessThan(expanded);
+  }
+  await navigate('Calendars');
+  const picker=page.locator('.calendar-picker summary');
+  await picker.click();
+  await page.getByRole('button',{name:'S4U RESIDENTIAL View and edit'}).click();
+  await expect(picker).toHaveText('S4U RESIDENTIAL');
+  await page.getByRole('checkbox',{name:'Office',exact:true}).uncheck();
+  await navigate('Dashboard');
+  await navigate('Calendars');
+  await expect(picker).toHaveText('S4U RESIDENTIAL');
+  await expect(page.getByRole('checkbox',{name:'Office',exact:true})).not.toBeChecked();
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Dashboard',exact:true})).toBeVisible();
+  if (!phone) await expect(page.getByRole('button',{name:'Expand sidebar'})).toBeVisible();
+  await navigate('Calendars');
+  await expect(picker).toHaveText('S4U RESIDENTIAL');
+  await expect(page.getByRole('checkbox',{name:'Office',exact:true})).not.toBeChecked();
+  if (!phone) {
+    await page.getByRole('button',{name:'Expand sidebar'}).click();
+    await expect(page.getByRole('button',{name:'Collapse sidebar'})).toHaveAttribute('aria-expanded','true');
+  }
+});
+
+test('calendar events show a preview on hover without opening the details dialog',async ({page},info)=>{
+  test.skip(info.project.name==='phone','Mouse hover is a desktop interaction.');
+  await login(page);
+  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Calendars',exact:true}).click();
+  await page.getByLabel('Calendar date').fill(manilaDay(new Date(Date.now()+86400000)));
+  const card=page.getByRole('tooltip');
+  for (const view of ['Week','Month','Agenda']) {
+    await page.getByRole('button',{name:view,exact:true}).click();
+    const event=page.getByRole('button',{name:/Office planning/});
+    await event.hover();
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('Office planning');
+    await expect(card).toContainText('S4U GENERAL');
+    await expect(card).toContainText('9:00 AM');
+    await expect(card).toContainText('Iloilo City');
+    await expect(card).toContainText('Sample event');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(event).toHaveAttribute('aria-describedby',await card.getAttribute('id') ?? '');
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+  }
+  await page.getByRole('button',{name:/Office planning/}).click();
+  await expect(page.getByRole('dialog',{name:'Office planning'})).toBeVisible();
+});
+
+test('sub-calendar filters and events use the same Teamup colors',async ({page},info)=>{
+  await login(page,'dispatch@example.test');
+  const day=manilaDay(new Date(Date.now()+86400000));
+  const title='Multi-color event '+info.project.name;
+  const created=await page.request.post('/api/calendars/event',{data:{op:'save',calendar_id:'general',
+    details:{title,start_dt:day,end_dt:day,all_day:true,location:'',who:'',notes:'',subcalendar_ids:[1,2]}}});
+  expect(created.ok()).toBeTruthy();
+  if (info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Calendars',exact:true}).click();
+  await page.locator('.calendar-picker summary').click();
+  await page.getByRole('button',{name:'S4U GENERAL View and edit',exact:true}).click();
+  await page.getByRole('button',{name:'Month',exact:true}).click();
+  await page.getByLabel('Calendar date').fill(day);
+  const jessa=page.getByRole('checkbox',{name:'JESSA',exact:true});
+  const office=page.getByRole('checkbox',{name:'Office',exact:true});
+  await expect(page.locator('.calendar-subcalendar-toggle').filter({has:jessa})).toHaveCSS('background-color','rgb(119, 82, 147)');
+  await expect(page.locator('.calendar-subcalendar-toggle').filter({has:office})).toHaveCSS('background-color','rgb(79, 181, 161)');
+  const multi=page.locator('.calendar-mirror-entry').filter({hasText:title});
+  const stripes='linear-gradient(#775293 0% 50%, #4fb5a1 50% 100%)';
+  await expect(multi).toHaveCSS('--event-stripe',stripes);
+  await office.uncheck();
+  await expect(multi).toBeVisible();
+  await expect(multi).toHaveCSS('--event-stripe',stripes);
+  if (info.project.name!=='phone') {
+    const single=page.locator('.calendar-mirror-entry').filter({hasText:'Office planning'});
+    await single.hover();
+    await expect(single).toHaveCSS('background-color','rgb(119, 82, 147)');
+  }
+});
+
+test('an imported Teamsup client exposes the phone number in its description',async ({page},info)=>{
+  await login(page,'dispatch@example.test');
+  const day=manilaDay(new Date(Date.now()+86400000));
+  const isb=info.project.name==='phone'?'ISB_98002':'ISB_98001';
+  const name='Description Contact '+info.project.name;
+  const title=isb+'_'+name;
+  const created=await page.request.post('/api/calendars/event',{data:{op:'save',calendar_id:'general',
+    details:{title,start_dt:day,end_dt:day,all_day:true,location:'Iloilo City',who:'Dispatch',
+      notes:'Contact: 0917 000-1042',subcalendar_ids:[1]}}});
+  expect(created.ok()).toBeTruthy();
+  const {id}=await created.json();
+  if (info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Clients',exact:true}).click();
+  await page.getByRole('searchbox',{name:'Search clients by ISB ID, name or location'}).fill(isb);
+  await page.getByRole('button',{name,exact:true}).click();
+  const phone=page.getByRole('link',{name:'Call 0917 000-1042',exact:true});
+  await expect(phone).toBeVisible();
+  await expect(phone).toHaveAttribute('href','tel:+639170001042');
+  await page.goto('/?calendarEvent='+id);
+  await expect(page.getByRole('dialog',{name:title}).getByRole('link',{name:'Call 0917 000-1042',exact:true}))
+    .toHaveAttribute('href','tel:+639170001042');
+});
+
 test('Clients keeps ISB search and filters when returning from the progress tracker',async ({page},info)=>{
   await login(page);
   if(info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();
@@ -218,7 +332,8 @@ test('double-clicking a Month cell creates one mirrored Teamup event',async ({pa
   await page.locator('.calendar-picker summary').click();
   await page.getByRole('button',{name:/S4U GENERAL View and edit/i}).click();
   await page.getByRole('checkbox',{name:'Office',exact:true}).uncheck();
-  const day=manilaDay(new Date(Date.now()+6*86400000));
+  const daysAhead=info.project.name==='phone'?7:6;
+  const day=manilaDay(new Date(Date.now()+daysAhead*86400000));
   await page.getByLabel('Calendar date').fill(day);
   const cell=page.locator(`[data-calendar-day="${day}"]`);
   await cell.getByText(day.slice(-2),{exact:true}).dblclick();
@@ -226,9 +341,10 @@ test('double-clicking a Month cell creates one mirrored Teamup event',async ({pa
   await expect(form.getByLabel('From',{exact:true})).toHaveValue(day+'T09:00');
   await expect(form.getByLabel('To',{exact:true})).toHaveValue(day+'T10:00');
   await expect(form.getByLabel('JESSA',{exact:true})).toBeChecked();
-  const title='Month cell test '+info.project.name;
+  const title='ISB-1042 Month cell test '+info.project.name;
   await form.getByLabel('Title',{exact:true}).fill(title);
   await form.getByRole('button',{name:'Save event'}).click();
+  await expect(page.getByText('Event created in Teamup.',{exact:true})).toBeVisible();
   const entry=cell.getByRole('button',{name:new RegExp(title)});
   await expect(entry).toHaveCount(1);
   await expect(entry).toContainText('Synced');
@@ -237,7 +353,178 @@ test('double-clicking a Month cell creates one mirrored Teamup event',async ({pa
   expect(saved).toHaveLength(1);
   expect(saved[0].teamup_id).toBeTruthy();
   const popup=await page.request.get('/api/calendars/event?id='+saved[0].id);
-  expect((await popup.json()).teamup.version).toBe(saved[0].version);
+  const details=await popup.json();
+  expect(details.teamup.version).toBe(saved[0].version);
+  expect(details.client_isb).toBe('ISB-1042');
+  expect(details.event.client_id).toBeNull();
+  await entry.click();
+  await page.getByRole('button',{name:'Edit event',exact:true}).click();
+  const editor=page.getByRole('dialog',{name:'Edit event'});
+  await expect(editor.getByText('ISB-1042',{exact:true})).toBeVisible();
+  await expect(editor.getByRole('combobox',{name:'Link to client'})).toHaveCount(0);
+});
+
+test('pasted description images sync to Teamup and append to existing images',async ({page},info)=>{
+  await login(page,'dispatch@example.test');
+  const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1bkAAAAASUVORK5CYII=';
+  const paste=async (form:ReturnType<Page['getByRole']>)=>{
+    await form.getByRole('textbox',{name:/Description/}).evaluate((input,data)=>{
+      const transfer=new DataTransfer();
+      transfer.items.add(new File([Uint8Array.from(atob(data),character=>character.charCodeAt(0))],'clipboard.png',{type:'image/png'}));
+      input.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer}));
+    },png);
+    await expect(form.getByRole('img',{name:'Pasted image 1',exact:true})).toBeVisible();
+  };
+  if (info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Calendars',exact:true}).click();
+  await page.locator('.calendar-picker summary').click();
+  await page.getByRole('button',{name:'S4U GENERAL View and edit',exact:true}).click();
+  await page.getByRole('button',{name:'New event',exact:true}).click();
+  const form=page.getByRole('dialog',{name:'New event'});
+  const title='Description image '+info.project.name;
+  await form.getByLabel('Title',{exact:true}).fill(title);
+  await form.getByRole('checkbox',{name:'JESSA',exact:true}).check();
+  await form.getByRole('textbox',{name:'Description',exact:true}).fill('Installation sketch');
+  await paste(form);
+  const created=page.waitForResponse(response=>response.url().endsWith('/api/calendars/event') && response.request().method()==='POST');
+  await form.getByRole('button',{name:'Save event',exact:true}).click();
+  const {id,sync}=await (await created).json();
+  expect(sync).toEqual({status:'Synced'});
+  const endpoint='/api/calendars/event?id='+id;
+  const initial=await (await page.request.get(endpoint)).json();
+  expect(initial.teamup.images).toHaveLength(1);
+  expect(initial.teamup.attachment_count).toBe(1);
+  expect(initial.event.details.notes).toBe('Installation sketch');
+  await page.goto('/?calendarEvent='+id);
+  await page.getByRole('dialog',{name:title}).getByRole('button',{name:'Edit event',exact:true}).click();
+  const editor=page.getByRole('dialog',{name:'Edit event'});
+  await paste(editor);
+  await editor.getByRole('button',{name:'Save event',exact:true}).click();
+  await expect(editor).toHaveCount(0);
+  const updated=await (await page.request.get(endpoint)).json();
+  expect(updated.event.details.notes).toBe('Installation sketch');
+  expect(updated.teamup.images).toHaveLength(2);
+  expect(updated.teamup.images).toContainEqual(initial.teamup.images[0]);
+  expect(updated.teamup.attachment_count).toBe(2);
+});
+
+test('a Residential event can be marked DONE and moved to Installation',async ({page},info)=>{
+  await login(page,'dispatch@example.test');
+  const day=manilaDay(new Date(Date.now()+4*86400000));
+  const example=info.project.name==='phone'
+    ? {number:'1036',name:'Bayview Café',client:'20000000-0000-4000-8000-000000000003'}
+    : {number:'1042',name:'Elena Ramos',client:'20000000-0000-4000-8000-000000000001'};
+  const clientTitle='ISB_'+example.number+'_'+example.name+' '+info.project.name;
+  const originalTitle='**AR**'+clientTitle;
+  const assignedTitle='**BL**'+clientTitle;
+  const title='**BL**DONE**'+clientTitle;
+  const details={title:clientTitle,start_dt:day,end_dt:day,all_day:true,location:'Iloilo City',who:'Dispatch',
+    notes:'Installation handoff',subcalendar_ids:[1]};
+  const endpoint='/api/calendars/event';
+  const missingLocation=await page.request.post(endpoint,{data:{op:'save',calendar_id:'residential',
+    details:{...details,location:'  '},incharge_ids:['alex']}});
+  expect(missingLocation.status()).toBe(422);
+  expect((await missingLocation.json()).error).toContain('Teamup requires it for Residential events');
+  const created=await page.request.post(endpoint,{data:{op:'save',calendar_id:'residential',
+    client_id:example.client,details,incharge_ids:['alex']}});
+  expect(created.ok()).toBeTruthy();
+  const {id,sync}=await created.json();
+  expect(sync).toEqual({status:'Synced'});
+  const original=(await (await page.request.get(endpoint+'?id='+id)).json()).event;
+  expect(original).toMatchObject({auto_incharge_title:true,details:{title:originalTitle}});
+  const pending=await page.request.post(endpoint,{data:{op:'save',calendar_id:'residential',
+    details:{...details,title:'**JS**ISB_1042_Elena Ramos DONE in client text '+info.project.name}}});
+  expect(pending.ok()).toBeTruthy();
+  const pendingId=(await pending.json()).id;
+  const pendingEvent=(await (await page.request.get(endpoint+'?id='+pendingId)).json()).event;
+  const rejected=await page.request.post(endpoint,{data:{op:'move_to_installation',id:pendingId,
+    revision:pendingEvent.revision,confirmed:true,subcalendar_ids:[2]}});
+  expect(rejected.status()).toBe(409);
+  const alreadyAssignedTitle='ISB-90001 Installation reminder fixture '+info.project.name;
+  for (const calendar_id of ['residential','technical']) {
+    const eventTitle=calendar_id==='residential'?'**DONE**ISB_90001_Installation reminder fixture '+info.project.name:alreadyAssignedTitle;
+    const response=await page.request.post(endpoint,{data:{op:'save',calendar_id,details:{...details,title:eventTitle}}});
+    expect(response.ok()).toBeTruthy();
+  }
+  const remindersEndpoint='/api/calendars/installation-reminders';
+  expect(await (await page.request.get(remindersEndpoint)).json()).toEqual([]);
+  await page.goto('/?calendarEvent='+id);
+  const originalDialog=page.getByRole('dialog',{name:originalTitle});
+  await expect(originalDialog.getByRole('button',{name:'Move to Installation'})).toHaveCount(0);
+  await expect(originalDialog.getByText('Alex Reyes',{exact:true})).toBeVisible();
+  await originalDialog.getByRole('button',{name:'Edit event',exact:true}).click();
+  const residentialEditor=page.getByRole('dialog',{name:'Edit event'});
+  const incharge=residentialEditor.getByRole('group',{name:'INCHARGE (required)'});
+  await expect(incharge.getByRole('checkbox',{name:'Alex Reyes'})).toBeChecked();
+  await incharge.getByRole('checkbox',{name:'ENGR. BAREND LUGER'}).check();
+  await incharge.getByRole('checkbox',{name:'Alex Reyes'}).uncheck();
+  await residentialEditor.getByLabel('Choose description images',{exact:true}).setInputFiles({
+    name:'installation.png',mimeType:'image/png',
+    buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1bkAAAAASUVORK5CYII=','base64')
+  });
+  await residentialEditor.getByRole('button',{name:'Save event',exact:true}).click();
+  await page.goto('/?calendarEvent='+id);
+  const assignedDialog=page.getByRole('dialog',{name:assignedTitle});
+  await expect(assignedDialog.getByText('ENGR. BAREND LUGER',{exact:true})).toBeVisible();
+  await assignedDialog.getByRole('button',{name:'Mark as DONE',exact:true}).click();
+  const doneDialog=page.getByRole('dialog',{name:title});
+  await expect(doneDialog.getByRole('button',{name:'Move to Installation'})).toBeVisible();
+  await expect(doneDialog.getByRole('button',{name:'Mark as DONE',exact:true})).toHaveCount(0);
+  const done=(await (await page.request.get(endpoint+'?id='+id)).json());
+  expect(done.event).toMatchObject({id,calendar_id:'residential',teamup_id:original.teamup_id,sync_status:'Synced',
+    details:{...details,title}});
+  expect(done.incharge_ids).toEqual(['barend_luger']);
+  expect(done.teamup.images).toHaveLength(1);
+  expect(done.teamup.version).toBe(done.event.version);
+  expect(done.event.version).not.toBe(original.version);
+  const alreadyDone=await page.request.post(endpoint,{data:{op:'mark_residential_done',id,revision:done.event.revision}});
+  expect(alreadyDone.ok()).toBeTruthy();
+  expect((await (await page.request.get(endpoint+'?id='+id)).json()).event.details.title).toBe(title);
+  await expect.poll(async()=>await (await page.request.get(remindersEndpoint)).json()).toEqual([
+    expect.objectContaining({id,isb:'ISB-'+example.number,name:example.name})
+  ]);
+  await page.goto('/');
+  await expect(page.getByRole('heading',{name:'Residential waiting for Installation'})).toBeVisible();
+  await page.getByRole('button',{name:'Open Residential event for '+example.name}).click();
+  await page.getByRole('dialog',{name:title}).getByRole('button',{name:'Move to Installation'}).click();
+  const form=page.getByRole('dialog',{name:'Move to Installation'});
+  await expect(form.getByRole('button',{name:'Confirm move'})).toBeDisabled();
+  await form.getByRole('checkbox',{name:'Office',exact:true}).check();
+  await form.getByRole('button',{name:'Confirm move'}).click();
+  await expect(page.getByText('Move queued for Teamup sync.')).toBeVisible();
+  const movedPopup=await (await page.request.get(endpoint+'?id='+id)).json();
+  const moved=movedPopup.event;
+  expect(moved).toMatchObject({id,calendar_id:'technical',client_id:original.client_id,sync_status:'Synced',
+    details:{...details,title,notes:details.notes+'\n\nResidential INCHARGE: ENGR. BAREND LUGER',subcalendar_ids:[2]}});
+  expect(moved.teamup_id).not.toBe(original.teamup_id);
+  expect(movedPopup.teamup.images).toHaveLength(1);
+  expect(movedPopup.teamup.images[0].alt).toBe(done.teamup.images[0].alt);
+  expect(movedPopup.teamup.images[0].src).not.toBe(done.teamup.images[0].src);
+  const snapshot=await (await page.request.get('/api/calendars?from='+day+'&to='+day)).json();
+  expect(snapshot.events.filter((event:{details:{title:string}})=>event.details.title===title))
+    .toEqual([expect.objectContaining({calendar_id:'technical',id})]);
+  const again=await page.request.post(endpoint,{data:{op:'move_to_installation',id,revision:moved.revision,
+    confirmed:true,subcalendar_ids:[1]}});
+  expect(again.status()).toBe(409);
+  const wrongCalendar=await page.request.post(endpoint,{data:{op:'mark_residential_done',id,revision:moved.revision}});
+  expect(wrongCalendar.status()).toBe(409);
+  if (info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Dashboard',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Dashboard',exact:true})).toBeVisible();
+  expect(await (await page.request.get(remindersEndpoint)).json()).toEqual([]);
+  await expect(page.getByRole('heading',{name:'Residential waiting for Installation'})).toHaveCount(0);
+
+  const sampleDay=manilaDay(new Date(Date.now()+86400000));
+  const sampleSnapshot=await (await page.request.get('/api/calendars?from='+sampleDay+'&to='+sampleDay)).json();
+  const imported=sampleSnapshot.events.find((event:{calendar_id:string;teamup_id:string})=>
+    event.calendar_id==='residential' && event.teamup_id==='sample-1');
+  expect(imported.auto_incharge_title).toBe(false);
+  const editImported=await page.request.post(endpoint,{data:{op:'save',id:imported.id,revision:imported.revision,
+    calendar_id:'residential',details:imported.details,incharge_ids:['barend_luger']}});
+  expect(editImported.ok()).toBeTruthy();
+  const importedPopup=await (await page.request.get(endpoint+'?id='+imported.id)).json();
+  expect(importedPopup.event.details.title).toBe(imported.details.title);
+  expect(importedPopup.incharge_ids).toEqual(['barend_luger']);
 });
 
 test('dispatch creates from a Wednesday JESSA slot and reschedules the same Teamup event',async ({page},info)=>{
@@ -265,7 +552,7 @@ test('dispatch creates from a Wednesday JESSA slot and reschedules the same Team
   await form.getByLabel('Who',{exact:true}).fill('Dispatch team');
   await form.getByLabel('Where',{exact:true}).fill('Iloilo City');
   await expect(form.getByRole('link',{name:'Show on map'})).toHaveAttribute('href',/Iloilo%20City/);
-  await form.getByLabel('Client ISB').selectOption('20000000-0000-4000-8000-000000000001');
+  await form.getByLabel('Link to client').selectOption('20000000-0000-4000-8000-000000000001');
   await form.getByText('Attachments · CRM only',{exact:true}).click();
   const photo=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1bkAAAAASUVORK5CYII=','base64');
   await form.getByLabel('Choose files').setInputFiles({name:'site-photo.png',mimeType:'image/png',buffer:photo});

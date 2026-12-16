@@ -39,6 +39,21 @@ export function clientBrowserPhone(contact:string):string|undefined {
   if (/^\+63(?:9\d{9}|[2-8]\d{7,9})$/.test(international)) return international;
 }
 
+export function descriptionPhoneLinks(description:string) {
+  const text=description.replace(/&nbsp;|&#160;|[\u00a0\u202f]/gi,' ').replace(/[\u2010-\u2015]/g,'-');
+  const fullNumbers=text.matchAll(/(?<![\p{L}\p{N}_@+])(?<![\p{L}\p{N}][_-])(?:\+?63[ \t.-]*(?:\([2-9]\d{0,2}\)|[2-9])|\(0[2-9]\d{0,2}\)|0[2-9])(?:[ \t.-]*\d){7,10}(?![\p{L}\p{N}_@])/gu);
+  const labelledMobiles=text.matchAll(/\b(?:phone|mobile|cell(?:phone)?|contact|tel(?:ephone)?)(?:[ \t]+(?:number|no\.?))?[ \t]*[:#]?[ \t]*(9(?:[ \t.-]*\d){9})(?![\p{L}\p{N}_@])/giu);
+  const candidates=[...Array.from(fullNumbers,match=>({label:match[0],index:match.index})),
+    ...Array.from(labelledMobiles,match=>({label:match[1],index:match.index}))].sort((a,b)=>a.index-b.index);
+  const links=new Map<string,{label:string;href:string}>();
+  for (const candidate of candidates) {
+    const label=candidate.label.replace(/\t/g,' ');
+    const phone=clientBrowserPhone(label.startsWith('63')?'+'+label:label.startsWith('9')?'0'+label:label);
+    if (phone && !links.has(phone)) links.set(phone,{label,href:'tel:'+phone});
+  }
+  return [...links.values()];
+}
+
 export const manilaDay = (date = new Date()) => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila'}).format(date);
 export const localVisit = (value: string) => new Date(new Date(value).getTime()+8*3600000).toISOString().slice(0,16);
 export const visitLabel = (value: string) => new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date(value));

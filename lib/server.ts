@@ -47,6 +47,10 @@ export async function demoDatabase() {
       ['public.field_client_card(uuid)','supabase/migrations/202612120015_field_client_cards.sql'],
       ['public.field_client_directory()','supabase/migrations/202612120016_field_directory_uploads.sql'],
       ['public.client_drive_claim()','supabase/migrations/202612120017_client_drive.sql'],
+      ['public.calendar_event_client_isb(uuid,jsonb)','supabase/migrations/202612150020_calendar_event_client_isb.sql'],
+      ['public.residential_installation_reminder_candidates()','supabase/migrations/202612150021_residential_installation_reminders.sql'],
+      ['public.claim_calendar_create(uuid)','supabase/migrations/202612150022_immediate_calendar_create.sql'],
+      ['public.set_residential_incharge_title_policy()','supabase/migrations/202612150023_residential_incharge_titles.sql'],
       ['public.seed_demo_calendars()','demo/calendars.sql'],
     ];
     for(const [signature,file] of upgrades) {
@@ -124,10 +128,12 @@ const bindings:Record<string,string[]> = {
   approve_employee:['target','employee_email','employee_name','employee_role','actor'],recover_uploads:[],
   mark_create:['job_id','token','calendar_id'],prepare_inquiry_file:['target','file_name','file_size'],set_client_stage:['target','stage'],
   calendar_snapshot:['first_day','last_day','client_filter'],calendar_setup:['connection','settings'],calendar_sync_activity:[],
+  residential_installation_reminder_candidates:[],
   calendar_event_popup:['target'],calendar_event_access:['target','editing'],add_calendar_event_comment:['target','content'],
   prepare_calendar_event_file:['target','file_name','file_size'],create_calendar_event_once:['request','input','allow_writes'],
   calendar_action:['op','input','allow_writes'],queue_calendar_scans:['connection'],queue_calendar_webhook:['connection','delivery','items'],
   claim_calendar_work:[],checkpoint_calendar_write:['job_id','token','progress'],finish_calendar_work:['job_id','token','outcome'],
+  claim_calendar_create:['target'],
   field_client_assessments:['client'],field_photo:['assessment','photo'],field_drive_retry:['submission'],
   field_drive_claim:[],field_drive_checkpoint:['submission','lease','progress','collection','needs_create'],
   field_drive_finish:['submission','lease','outcome','detail'],
@@ -148,6 +154,9 @@ export async function rpc<T>(name:keyof typeof bindings,args:RpcArgs = {},sessio
     return result.data as T;
   } catch (error) {
     const issue = error as {code?:string;message?:string};
+    if (name==='residential_installation_reminder_candidates' && ['PGRST202','42883'].includes(issue.code ?? '')) {
+      throw new HttpError(503,'Installation reminders need the latest CRM database migration.');
+    }
     if (name.startsWith('client_drive_') && ['PGRST202','42883'].includes(issue.code ?? '')) {
       throw new HttpError(503,'The Google Drive archive migrations still need to be applied.');
     }

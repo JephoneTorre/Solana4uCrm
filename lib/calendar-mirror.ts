@@ -1,15 +1,21 @@
 import {createHmac} from 'node:crypto';
 import {z} from 'zod';
-import {calendarIds,type CalendarConnection,type CalendarDetails,type CalendarEvent,type CalendarPopup,type CalendarSearchResult,type CalendarSnapshot,type CalendarSyncActivity,type TeamupComment,type TeamupImage} from './calendar-model';
+import {calendarIds,formatResidentialTitle,inchargeAcronym,isResidentialDoneEvent,maxDescriptionImages,type CalendarConnection,type CalendarCreateSync,type CalendarDetails,type CalendarEvent,type CalendarPopup,type CalendarSearchResult,type CalendarSnapshot,type CalendarSyncActivity,type InchargeField,type InstallationReminder,type TeamupComment,type TeamupImage} from './calendar-model';
 import {manilaDay,roles} from './model';
 import {automation,editableExtras,html,notesHtml,plainHtml,plainNotes,teamupEvent} from './integrations';
 import {demo,demoQuery,env,HttpError,liveAdmin,rpc,safeEqual,type EmployeeSession} from './server';
 import {directTeamup,requestTeamup,teamupColor,type TeamupRequest} from './teamup-api';
+import {copiedDescriptionUploads,descriptionImageUrl,descriptionUploads,isDescriptionImageName,readDescriptionImage,readDescriptionUpload,
+  signDescriptionUpload,uploadNativeDescriptionImage,type DescriptionImageUpload} from './teamup-description-images';
 
 const id=z.enum(calendarIds);
 const day=z.iso.date();
 const offset=z.iso.datetime({offset:true});
 const destinations=z.array(z.number().int().positive().max(2147483647)).min(1).max(50);
+const inchargeKey='engineer_incharge';
+const inchargeIds=z.array(z.string().min(1).max(100)).max(100);
+const inchargeHandoff=z.object({ids:inchargeIds,names:z.string().min(1).max(2000)});
+const descriptionImageNames=z.array(z.string().refine(isDescriptionImageName)).min(1);
 const detailsSchema=z.object({
   title:z.string().trim().min(1).max(255),start_dt:z.string(),end_dt:z.string(),all_day:z.boolean(),
   location:z.string().trim().max(255),who:z.string().trim().max(255),notes:z.string().max(10000),subcalendar_ids:destinations
@@ -19,7 +25,10 @@ const detailsSchema=z.object({
   'Enter a valid event start and end');
 const eventInput=z.discriminatedUnion('op',[
   z.object({op:z.literal('save'),id:z.uuid().optional(),revision:z.uuid().optional(),request_id:z.uuid().optional(),calendar_id:id,
-    client_id:z.uuid().nullable().optional(),confirmed:z.boolean().optional(),details:detailsSchema}),
+    client_id:z.uuid().nullable().optional(),confirmed:z.boolean().optional(),details:detailsSchema,incharge_ids:inchargeIds.optional(),
+    description_images:z.array(z.string().min(1).max(1800)).max(maxDescriptionImages).optional()}),
+  z.object({op:z.literal('mark_residential_done'),id:z.uuid(),revision:z.uuid()}),
+  z.object({op:z.literal('move_to_installation'),id:z.uuid(),revision:z.uuid(),subcalendar_ids:destinations,confirmed:z.literal(true)}),
   z.object({op:z.literal('cancel'),id:z.uuid(),revision:z.uuid(),confirmed:z.literal(true)}),
   z.object({op:z.literal('retry'),id:z.uuid(),revision:z.uuid()}),
   z.object({op:z.literal('accept_remote'),id:z.uuid(),revision:z.uuid()})
@@ -49,10 +58,22 @@ function workerConfigurationError() {
 type Job = {id:string;lease_token:string;attempts:number;kind:'calendar-read'|'calendar-scan'|'calendar-write';
   event:CalendarEvent|null;connection:CalendarConnection;destination:CalendarConnection|null;
   payload:{operation?:'create'|'update'|'cancel'|'move';remote_id?:string;removed?:boolean;first_day?:string;last_day?:string;
-    changed_since?:number;create_attempted?:boolean;copied_id?:string;copied_version?:string;remove_attempted?:boolean}};
+    changed_since?:number;create_attempted?:boolean;copied_id?:string;copied_version?:string;remove_attempted?:boolean;
+    copied_description_images?:DescriptionImageUpload[]}};
 type TeamupEvent=z.infer<typeof teamupEvent>;
-type Operation='list'|'changes'|'subcalendars'|'lookup'|'get'|'create'|'update'|'delete';
-type Result={status:number;body?:{event?:unknown;events?:unknown;subcalendars?:unknown;error?:{id?:string}}};
+function eventIncharge(event:TeamupEvent) {
+  const field=event.custom && typeof event.custom==='object'?(event.custom as Record<string,unknown>)[inchargeKey]:undefined;
+  return field==null?[]:inchargeIds.parse(field);
+}
+const sameSelection=(a:string[],b:string[])=>[...new Set(a)].sort().join('\0')===[...new Set(b)].sort().join('\0');
+function hasTeamupDataThatBlocksMove(event:TeamupEvent,allowIncharge=false,allowDescriptionImages=false) {
+  return event.signup_enabled || event.comments_enabled ||
+    (Array.isArray(event.attachments) && event.attachments.length>0 && (!allowDescriptionImages || hasUnmanagedAttachments(event))) ||
+    (event.custom && Object.keys(event.custom).some(key=>!allowIncharge || key!==inchargeKey));
+}
+type Operation=TeamupRequest['operation'];
+type Result={status:number;uploadLocation?:string;body?:{event?:unknown;events?:unknown;configuration?:unknown;subcalendars?:unknown;
+  error?:{id?:string;title?:unknown;message?:unknown}}};
 type TransportInput=TeamupRequest & {remote_id?:string};
 
 async function mockTransport(connection:string,input:TransportInput):Promise<Result> {
@@ -69,6 +90,12 @@ async function mockTransport(connection:string,input:TransportInput):Promise<Res
     case 'subcalendars': return {status:200,body:{subcalendars:connection==='general'
       ? [{id:1,name:'JESSA',color:'#775293'},{id:2,name:'Office',color:32}]
       : [{id:1,name:'Field work'},{id:2,name:'Office'}]}};
+    case 'configuration': return {status:200,body:{configuration:{fields:{definitions:connection==='residential'?
+      [{id:inchargeKey,type:'choices',active:true,type_data:{min:1,max:0,options:[
+        {id:'alex',name:'Alex Reyes',active:true,color:20},{id:'nico',name:'Nico Dela Cruz',active:true,color:7},
+        {id:'barend_luger',name:'ENGR. BAREND LUGER',active:true,color:19}
+      ]}}]:[]}}}};
+    case 'descriptionUpload': return {status:501};
     case 'get': {
       const [row]=await demoQuery<{event:unknown}>("select data||jsonb_build_object('id',event_id,'version',version::text) event from demo_calendar_teamup where calendar_id=$1 and event_id=$2 and not deleted",[connection,id]);
       return row?{status:200,body:row}:{status:404};
@@ -78,7 +105,11 @@ async function mockTransport(connection:string,input:TransportInput):Promise<Res
       return {status:201,body:row};
     }
     case 'update': {
-      const [row]=await demoQuery<{event:unknown}>("update demo_calendar_teamup set data=data||$3::jsonb,version=version+1,changed_at=now() where calendar_id=$1 and event_id=$2 and version::text=$4 and not deleted"+returning,
+      const [row]=await demoQuery<{event:unknown}>(`update demo_calendar_teamup
+        set data=data||($3::jsonb-'attachments')||case when $3::jsonb ? 'attachments'
+          then jsonb_build_object('attachments',coalesce(data->'attachments','[]')||($3::jsonb->'attachments'))
+          else '{}'::jsonb end,version=version+1,changed_at=now()
+        where calendar_id=$1 and event_id=$2 and version::text=$4 and not deleted`+returning,
         [connection,id,input.event,input.event?.version]);
       return row?{status:200,body:row}:{status:409};
     }
@@ -100,10 +131,51 @@ async function transport(connection:CalendarConnection,input:TransportInput):Pro
   return automation('crm-calendar-mirror',{...input,calendar:credential.calendarKey});
 }
 function ensureSuccess(result:Result,operation:Operation) {
-  if (!Number.isInteger(result.status) || result.status<200 || result.status>=300) {
-    if ([400,401,403,404,422].includes(result.status)) throw new SyncIssue('Teamup rejected '+operation+' (HTTP '+result.status+'). Check calendar configuration and permissions.',undefined,operation==='create');
-    throw new Error('Teamup '+operation+' returned HTTP '+result.status+'.');
+  if (Number.isInteger(result.status) && result.status>=200 && result.status<300) return;
+  const error=result.body?.error;
+  const validation=[error?.message,error?.title,error?.id].find(value=>typeof value==='string' && value.trim());
+  const detail=typeof validation==='string'?validation.replace(/https?:\/\/\S+/gi,'[link]').replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,260):'';
+  if ([400,401,403,404,422].includes(result.status)) {
+    throw new SyncIssue('Teamup rejected '+operation+' (HTTP '+result.status+'). '+(detail || 'Check calendar configuration and permissions.'),
+      undefined,operation==='create');
   }
+  throw new Error('Teamup '+operation+' returned HTTP '+result.status+'.');
+}
+async function residentialInchargeField(connection:CalendarConnection):Promise<InchargeField> {
+  const result=await transport(connection,{operation:'configuration'});
+  if (result.status!==200) throw new HttpError(502,'Could not load the Residential INCHARGE choices from Teamup.');
+  const configuration=z.object({fields:z.object({definitions:z.array(z.object({
+    id:z.string(),type:z.string(),active:z.boolean().optional(),type_data:z.unknown()
+  }))})}).safeParse(result.body?.configuration);
+  const field=configuration.data?.fields.definitions.find(item=>item.id===inchargeKey && item.type==='choices' && item.active!==false);
+  const data=z.object({min:z.number().int().nonnegative(),max:z.number().int().nonnegative(),
+    options:z.array(z.object({id:z.string(),name:z.string(),active:z.boolean().default(true),hidden:z.boolean().optional(),
+      color:z.unknown().optional().transform(teamupColor),emoji:z.string().nullish()}))}).safeParse(field?.type_data);
+  if (!data.success) throw new HttpError(502,'Teamup did not return the Residential INCHARGE field settings.');
+  return {...data.data,options:data.data.options.map(({hidden,emoji,...option})=>({...option,active:option.active && !hidden,emoji:emoji ?? undefined}))};
+}
+function validateIncharge(ids:string[],field:InchargeField,current:string[]=[]) {
+  const distinct=[...new Set(ids)];
+  if (distinct.length<field.min || (field.max>0 && distinct.length>field.max) ||
+    distinct.some(id=>!current.includes(id) && !field.options.some(option=>option.id===id && option.active))) {
+    throw new HttpError(422,'Choose valid INCHARGE options from Teamup.');
+  }
+  return distinct;
+}
+function residentialAssignmentTitle(title:string,ids:string[],field:InchargeField,markDone=false) {
+  const codes=new Map(field.options.map(option=>[option.id,inchargeAcronym(option.name)]));
+  const assigned=ids.map(id=>codes.get(id) ?? '').filter(Boolean);
+  const formatted=formatResidentialTitle(title,assigned,[...codes.values()],markDone);
+  if (formatted.length>255) throw new HttpError(422,'Shorten the event title to leave room for the INCHARGE and DONE labels.');
+  return formatted;
+}
+const notesWithIncharge=(event:TeamupEvent,names:string)=>[notesHtml(event),'Residential INCHARGE: '+html(names)].filter(Boolean).join('<br><br>');
+async function availableResidential(session:EmployeeSession,editing=false) {
+  const today=manilaDay();
+  const snapshot=await rpc<CalendarSnapshot>('calendar_snapshot',{first_day:today,last_day:today,client_filter:null},session);
+  const connection=snapshot.connections.find(item=>item.id==='residential' && item.enabled && (!editing || item.can_edit));
+  if (!connection) throw new HttpError(403,'Residential calendar access is required.');
+  return connection;
 }
 function dateOf(value:string) {return /^\d{4}-\d{2}-\d{2}$/.test(value)?value:manilaDay(new Date(value));}
 function recurring(event:TeamupEvent) {return !!(event.rrule || event.ristart_dt || event.series_id || event.id.includes('-rid-'));}
@@ -129,6 +201,74 @@ function teamupImages(markup:string):TeamupImage[] {
     } catch {continue;}
   }
   return [...images.values()];
+}
+
+const teamupAttachment=z.object({name:z.string(),size:z.number(),link:z.string().optional()});
+function hasUnmanagedAttachments(event:TeamupEvent) {
+  return Array.isArray(event.attachments) && event.attachments.some(item=>{
+    const attachment=teamupAttachment.safeParse(item);
+    return !attachment.success || !isDescriptionImageName(attachment.data.name);
+  });
+}
+function movableDescriptionImages(event:TeamupEvent) {
+  const images=teamupImages(notesHtml(event));
+  const attachments=z.array(teamupAttachment.extend({mimetype:z.enum(['image/png','image/jpeg','image/gif','image/webp'])}))
+    .safeParse(event.attachments ?? []);
+  if (!attachments.success) throw new SyncIssue('Teamup returned an attachment that the CRM cannot copy.');
+  return attachments.data.map(attachment=>{
+    const inline=images.find(image=>image.alt===attachment.name ||
+      (attachment.link && URL.parse(attachment.link)?.pathname===new URL(image.src).pathname));
+    if (!isDescriptionImageName(attachment.name) || !inline) {
+      throw new SyncIssue('Move this event in Teamup to preserve its existing attachments.');
+    }
+    return {...attachment,src:inline.src};
+  });
+}
+function replaceMovedDescriptionImages(notes:string,sources:ReturnType<typeof movableDescriptionImages>,copies:DescriptionImageUpload[]) {
+  const destinationByName=new Map(copies.map(copy=>[copy.name,descriptionImageUrl(copy)]));
+  const destinationBySource=new Map(sources.map(source=>[source.src,destinationByName.get(source.name)]));
+  return notes.replace(/<img\b[^>]*>/gi,tag=>{
+    const inline=teamupImages(tag)[0];
+    const destination=inline && destinationBySource.get(inline.src);
+    return destination?tag.replace(/(\s+src\s*=\s*)("[^"]*"|'[^']*'|[^\s>]+)/i,(_match,prefix:string)=>prefix+'"'+html(destination)+'"'):tag;
+  });
+}
+async function copyDescriptionImages(job:Job,destination:CalendarConnection,sources:ReturnType<typeof movableDescriptionImages>) {
+  const copies=copiedDescriptionUploads.parse(job.payload.copied_description_images ?? []);
+  const missing=sources.filter(source=>!copies.some(copy=>copy.name===source.name));
+  if (!missing.length) return copies;
+  const upload=demo()?null:await transport(destination,{operation:'descriptionUpload'});
+  if (upload && (upload.status!==201 || !upload.uploadLocation)) throw new Error('Could not start the Installation image upload.');
+  for (let offset=0;offset<missing.length;offset+=maxDescriptionImages) {
+    const results=await Promise.allSettled(missing.slice(offset,offset+maxDescriptionImages).map(async source=>{
+      if (!upload) return {name:source.name,path:'temp/installation-'+source.name,size:source.size,mimetype:source.mimetype};
+      const file=await fetch(source.src,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
+      if (!file.ok) throw new Error('The Residential description image could not be downloaded.');
+      const bytes=await readDescriptionImage(file);
+      if (bytes.mimetype!==source.mimetype || bytes.bytes.length!==source.size) {
+        throw new SyncIssue('Teamup returned an unexpected Residential image. The source event was kept.');
+      }
+      return uploadNativeDescriptionImage(upload.uploadLocation!,{...bytes,name:source.name});
+    }));
+    copies.push(...copiedDescriptionUploads.parse(results.flatMap(result=>result.status==='fulfilled'?[result.value]:[])));
+    if (!await checkpoint(job,{copied_description_images:copies})) {
+      throw new Error('Calendar job lease expired.');
+    }
+    for (const result of results) if (result.status==='rejected') throw result.reason;
+  }
+  return copies;
+}
+function descriptionMarkup(notes:string,images:DescriptionImageUpload[]) {
+  return notes+images.map(image=>`<img src="${html(descriptionImageUrl(image))}" alt="${html(image.name)}">`).join('');
+}
+function hasDescriptionImages(event:TeamupEvent,images:DescriptionImageUpload[]) {
+  if (!images.length) return true;
+  const inline=teamupImages(notesHtml(event));
+  const attachments=z.array(teamupAttachment).safeParse(event.attachments);
+  if (!attachments.success) return false;
+  return images.every(image=>attachments.data.some(attachment=>attachment.name===image.name && attachment.size===image.size &&
+    inline.some(item=>item.alt===image.name || item.src===descriptionImageUrl(image) ||
+      (attachment.link && URL.parse(attachment.link)?.pathname===new URL(item.src).pathname))));
 }
 
 function teamupComments(value:unknown):TeamupComment[] | undefined {
@@ -203,21 +343,23 @@ function sameField(key:keyof CalendarDetails,a:CalendarDetails,b:CalendarDetails
   if ((key==='start_dt' || key==='end_dt') && !a.all_day && !b.all_day) return Date.parse(String(x))===Date.parse(String(y));
   return x===y;
 }
-async function findOrCreate(job:Job,connection:CalendarConnection,desired:CalendarDetails,preservedNotes?:string) {
+async function findOrCreate(job:Job,connection:CalendarConnection,desired:CalendarDetails,extras:Record<string,unknown>={}) {
   const marker=markerFor(job);
-  const first=new Date(dateOf(desired.start_dt)+'T00:00:00Z');
-  first.setUTCDate(first.getUTCDate()-1);
-  const last=new Date(dateOf(desired.end_dt)+'T00:00:00Z');
-  last.setUTCDate(last.getUTCDate()+1);
-  const lookup=await transport(connection,{operation:'lookup',start_day:first.toISOString().slice(0,10),end_day:last.toISOString().slice(0,10),remote_id:marker});
-  ensureSuccess(lookup,'lookup');
-  const matches=z.array(teamupEvent).parse(lookup.body?.events).filter(item=>item.remote_id===marker && !item.delete_dt);
-  if (matches.length>1) throw new SyncIssue('Multiple Teamup events match this request. Review the destination before retrying.');
-  if (matches.length===1) return matches[0];
-  if (job.payload.create_attempted) throw new SyncIssue('Create outcome is uncertain. Retry only searches for the original event.');
+  if (job.payload.operation!=='create' || job.attempts!==1 || job.payload.create_attempted) {
+    const first=new Date(dateOf(desired.start_dt)+'T00:00:00Z');
+    first.setUTCDate(first.getUTCDate()-1);
+    const last=new Date(dateOf(desired.end_dt)+'T00:00:00Z');
+    last.setUTCDate(last.getUTCDate()+1);
+    const lookup=await transport(connection,{operation:'lookup',start_day:first.toISOString().slice(0,10),end_day:last.toISOString().slice(0,10),remote_id:marker});
+    ensureSuccess(lookup,'lookup');
+    const matches=z.array(teamupEvent).parse(lookup.body?.events).filter(item=>item.remote_id===marker && !item.delete_dt);
+    if (matches.length>1) throw new SyncIssue('Multiple Teamup events match this request. Review the destination before retrying.');
+    if (matches.length===1) return matches[0];
+    if (job.payload.create_attempted) throw new SyncIssue('Create outcome is uncertain. Retry only searches for the original event.');
+  }
   if (!await checkpoint(job,{create_attempted:true})) throw new Error('Calendar job lease expired.');
   const result=await transport(connection,{operation:'create',event:{
-    ...editableExtras(),...payloadFor(desired,marker),...(preservedNotes===undefined?{}:{notes:preservedNotes})
+    ...editableExtras(),...payloadFor(desired,marker),...extras
   }});
   ensureSuccess(result,'create');
   const event=teamupEvent.parse(result.body?.event);
@@ -235,10 +377,24 @@ async function write(job:Job) {
     throw new SyncIssue('Teamup writes are disabled for this connection.');
   }
   const operation=job.payload.operation;
+  const {crm_incharge_ids:requestedIncharge,crm_incharge_handoff:plannedHandoff,crm_description_images:pendingImages,
+    crm_copy_description_images:copyImagesRequested,...desired}=event.details as CalendarDetails & {
+    crm_incharge_ids?:unknown;crm_incharge_handoff?:unknown;crm_description_images?:unknown;crm_copy_description_images?:unknown;
+  };
+  const images=pendingImages===undefined?[]:descriptionUploads.parse(pendingImages);
+  const assignment=destination.id==='residential' && requestedIncharge!==undefined?inchargeIds.parse(requestedIncharge):undefined;
   if (operation!=='cancel' && !event.details.subcalendar_ids.every(value=>destination.subcalendars.includes(value))) {
     throw new SyncIssue('A destination sub-calendar is no longer configured for this connection.');
   }
-  if (operation==='create') return {event:normalize(await findOrCreate(job,destination,detailsSchema.parse(event.details)),destination.id)};
+  if (operation==='create') {
+    const created=await findOrCreate(job,destination,detailsSchema.parse(desired),{
+      ...(assignment?{custom:{[inchargeKey]:assignment}}:{}),
+      ...(images.length?{attachments:images,notes:descriptionMarkup(String(payloadFor(desired).notes),images)}:{})
+    });
+    if (assignment && !sameSelection(assignment,eventIncharge(created))) throw new SyncIssue('Teamup did not save the requested INCHARGE choices.');
+    if (!hasDescriptionImages(created,images)) throw new SyncIssue('Teamup did not confirm the images in the event description.');
+    return {event:normalize(created,destination.id)};
+  }
   if (!event.teamup_id || event.recurring) throw new SyncIssue('Edit recurring events in Teamup.');
   const current=await fetchEvent(source,event.teamup_id);
   const moveInFlight=operation==='move' && (job.payload.create_attempted || job.payload.copied_id);
@@ -254,19 +410,39 @@ async function write(job:Job) {
     if (moveInFlight) throw new SyncIssue('The source changed access or recurrence during the move. Review both calendars.',{...normalize(current),partial:true});
     throw remoteConflict('The source event became recurring, read-only, or moved outside the allowed sub-calendars.',current,source.id);
   }
-  if (operation==='update' && Array.isArray(current?.attachments) && current.attachments.length) {
+  if (operation==='update' && current && hasUnmanagedAttachments(current)) {
     throw new SyncIssue('Edit this event in Teamup to preserve its Teamup attachments.');
   }
 
   if (operation==='move') {
     if (current && current.version!==event.version && !moveInFlight) throw remoteConflict('Teamup changed the source event. Review it before moving.',current,source.id);
-    if (current && !moveInFlight && (current.signup_enabled || current.comments_enabled ||
-      (Array.isArray(current.attachments) && current.attachments.length) || (current.custom && Object.keys(current.custom).length))) {
+    const handoff=source.id==='residential' && destination.id==='technical' && plannedHandoff!==undefined
+      ?inchargeHandoff.parse(plannedHandoff):undefined;
+    const residentialHandoff=source.id==='residential' && destination.id==='technical';
+    const expectedImages=residentialHandoff && copyImagesRequested!==undefined?descriptionImageNames.parse(copyImagesRequested):[];
+    const copyImages=expectedImages.length>0;
+    if (current && !moveInFlight && (hasTeamupDataThatBlocksMove(current,
+      residentialHandoff && (!!handoff || !eventIncharge(current).length),copyImages) ||
+      (handoff && !sameSelection(handoff.ids,eventIncharge(current))))) {
       throw new SyncIssue('Move this event in Teamup to handle attachments, custom fields, comments, or signups.');
     }
-    const desired=detailsSchema.parse(event.details);
-    const preservedNotes=current && event.baseline?.notes===desired.notes?notesHtml(current):undefined;
-    let copied=job.payload.copied_id?await fetchEvent(destination,job.payload.copied_id):await findOrCreate(job,destination,desired,preservedNotes);
+    const target=detailsSchema.parse(desired);
+    const sourceImages=current && copyImages?movableDescriptionImages(current):[];
+    if (current && copyImages && !sameSelection(expectedImages,sourceImages.map(image=>image.name))) {
+      throw new SyncIssue('The Residential description images changed. The source event was kept.',{...normalize(current),partial:!!moveInFlight});
+    }
+    const copiedImages=copyImages?(sourceImages.length && !job.payload.copied_id?await copyDescriptionImages(job,destination,sourceImages)
+      :copiedDescriptionUploads.parse(job.payload.copied_description_images ?? [])):[];
+    if (copyImages && !sameSelection(expectedImages,copiedImages.map(image=>image.name))) {
+      throw new SyncIssue('The Installation image copies could not be verified. The source event was kept.',moveInFlight?{partial:true}:undefined);
+    }
+    const preservedNotes=current && handoff
+      ? notesWithIncharge(current,handoff.names)
+      : current && event.baseline?.notes===target.notes?notesHtml(current):undefined;
+    let copied=job.payload.copied_id?await fetchEvent(destination,job.payload.copied_id)
+      :await findOrCreate(job,destination,target,copiedImages.length
+        ?{notes:replaceMovedDescriptionImages(preservedNotes ?? '',sourceImages,copiedImages),attachments:copiedImages}
+        :preservedNotes===undefined?{}:{notes:preservedNotes});
     const partial={partial:true,details:copied?normalize(copied).details:undefined};
     if (!copied || copied.remote_id!==markerFor(job) || (job.payload.copied_version && copied.version!==job.payload.copied_version)) {
       throw new SyncIssue('The destination copy changed or cannot be verified. The source was kept.',partial);
@@ -280,7 +456,8 @@ async function write(job:Job) {
       copied=verified;
     }
     const copiedDetails=normalize(copied).details;
-    if (!copiedDetails || (Object.keys(desired) as (keyof CalendarDetails)[]).some(key=>!sameField(key,desired,copiedDetails))) {
+    if (!copiedDetails || (Object.keys(target) as (keyof CalendarDetails)[]).some(key=>!sameField(key,target,copiedDetails)) ||
+      !hasDescriptionImages(copied,copiedImages)) {
       throw new SyncIssue('The verified destination does not match the requested move. The source was kept.',partial);
     }
     if (current && current.version!==event.version) throw new SyncIssue('Destination copy exists. Teamup changed the source, so it was kept.',{...normalize(current),partial:true});
@@ -293,13 +470,14 @@ async function write(job:Job) {
   }
 
   const latest=current!;
-  const desired=event.details;
   const baseline=event.baseline ?? desired;
   const next=normalize(latest).details!;
+  const inchargeChanged=!!assignment && !sameSelection(assignment,eventIncharge(latest));
   const keys=Object.keys(desired) as (keyof CalendarDetails)[];
   const changed=keys.filter(key=>!sameField(key,desired,baseline));
   if (latest.version!==event.version) {
-    if (operation==='update' && job.payload.create_attempted && changed.every(key=>sameField(key,desired,next))) return {event:normalize(latest,source.id)};
+    if (operation==='update' && job.payload.create_attempted && !inchargeChanged &&
+      changed.every(key=>sameField(key,desired,next)) && hasDescriptionImages(latest,images)) return {event:normalize(latest,source.id)};
     throw remoteConflict('Teamup changed this event. Compare both versions before reapplying your edits.',latest,source.id);
   }
   if (operation==='cancel') {
@@ -307,12 +485,15 @@ async function write(job:Job) {
     return {};
   }
   detailsSchema.parse(desired);
-  if (!changed.length) return {event:normalize(latest,source.id)};
+  if (!changed.length && !inchargeChanged && !images.length) return {event:normalize(latest,source.id)};
   if (changed.includes('notes') && linkedDescription(latest)) throw new SyncIssue('Edit the description in Teamup to preserve its links and media.');
   const crm=payloadFor(desired);
   const merged={...editableExtras(latest),...payloadFor(next,latest.remote_id ?? undefined),notes:notesHtml(latest),
     start_dt:latest.start_dt,end_dt:latest.end_dt,id:latest.id,version:latest.version,
-    ...Object.fromEntries(changed.map(key=>[key,crm[key]]))};
+    ...Object.fromEntries(changed.map(key=>[key,crm[key]])),
+    ...(images.length?{attachments:images,
+      notes:descriptionMarkup(changed.includes('notes')?String(crm.notes):notesHtml(latest),images)}:{}),
+    ...(inchargeChanged?{custom:{...(latest.custom as Record<string,unknown> | undefined),[inchargeKey]:assignment}}:{})};
   if (!await checkpoint(job,{create_attempted:true})) throw new Error('Calendar job lease expired.');
   const result=await transport(source,{operation:'update',id:latest.id,event:merged});
   if ([409,412].includes(result.status) || result.body?.error?.id==='event_validation_conflict') {
@@ -320,7 +501,11 @@ async function write(job:Job) {
   }
   ensureSuccess(result,'update');
   const updated=teamupEvent.parse(result.body?.event);
-  if (updated.id!==latest.id || updated.delete_dt) throw new SyncIssue('Teamup did not confirm the requested update.');
+  if (updated.id!==latest.id || updated.delete_dt || (changed.includes('title') && updated.title!==desired.title) ||
+    (assignment && !sameSelection(assignment,eventIncharge(updated)))) {
+    throw new SyncIssue('Teamup did not confirm the requested update.');
+  }
+  if (!hasDescriptionImages(updated,images)) throw new SyncIssue('Teamup did not confirm the images in the event description.');
   return {event:normalize(updated,source.id)};
 }
 async function remove(job:Job,source:CalendarConnection,event:TeamupEvent) {
@@ -361,6 +546,33 @@ async function inbound(job:Job) {
   }),check_deletions};
 }
 
+async function completeMirrorJob(job:Job) {
+  let outcome;
+  try {outcome=await (job.kind==='calendar-write'?write(job):inbound(job));}
+  catch (error) {
+    const moveMayHaveCopied=job.payload.operation==='move' && (job.payload.copied_id || job.payload.create_attempted)
+      && !(error instanceof SyncIssue && error.clearCreate);
+    outcome={error:error instanceof SyncIssue?error.message:error instanceof z.ZodError?'Teamup returned unexpected event data.':
+      moveMayHaveCopied?'A destination copy may exist. Review both calendars before retrying.':
+        error instanceof Error && /^Teamup [a-z]+ returned HTTP [0-9]+[.]$/.test(error.message)?error.message:'Teamup request could not be confirmed.',
+      terminal:error instanceof SyncIssue,conflict:(error instanceof SyncIssue?error.conflict:undefined)
+        ?? (moveMayHaveCopied?{partial:true}:undefined),
+      clear_create:error instanceof SyncIssue?error.clearCreate:false};
+  }
+  const completion={job_id:job.id,token:job.lease_token};
+  let finished;
+  try {finished=await rpc<boolean>('finish_calendar_work',{...completion,outcome});}
+  catch (error) {
+    if (job.kind==='calendar-write' || 'error' in outcome) throw error;
+    // A failed merge rolls back completion. Record a failed attempt without reapplying the event batch.
+    const code=(error as {code?:string}).code;
+    console.error('Calendar import could not save its batch',job.id,code && /^[0-9A-Z]{5,8}$/.test(code)?code:'');
+    finished=await rpc<boolean>('finish_calendar_work',{...completion,outcome:{error:'The calendar worker could not save the Teamup events.'}});
+  }
+  if (!finished) throw new HttpError(503,'The calendar worker lost its job lease. The queue will retry.');
+  return 'error' in outcome?outcome:undefined;
+}
+
 export async function processMirrorJobs(limit=4,schedule=true) {
   const configurationError=workerConfigurationError();
   if (configurationError) throw new HttpError(503,configurationError);
@@ -369,31 +581,27 @@ export async function processMirrorJobs(limit=4,schedule=true) {
   for (;processed<limit;processed++) {
     const job=await rpc<Job|null>('claim_calendar_work');
     if (!job) break;
-    let outcome;
-    try {outcome=await (job.kind==='calendar-write'?write(job):inbound(job));}
-    catch (error) {
-      const moveMayHaveCopied=job.payload.operation==='move' && (job.payload.copied_id || job.payload.create_attempted)
-        && !(error instanceof SyncIssue && error.clearCreate);
-      outcome={error:error instanceof SyncIssue?error.message:error instanceof z.ZodError?'Teamup returned unexpected event data.':
-        moveMayHaveCopied?'A destination copy may exist. Review both calendars before retrying.':
-          error instanceof Error && /^Teamup [a-z]+ returned HTTP [0-9]+[.]$/.test(error.message)?error.message:'Teamup request could not be confirmed.',
-        terminal:error instanceof SyncIssue,conflict:(error instanceof SyncIssue?error.conflict:undefined)
-          ?? (moveMayHaveCopied?{partial:true}:undefined),
-        clear_create:error instanceof SyncIssue?error.clearCreate:false};
-    }
-    const completion={job_id:job.id,token:job.lease_token};
-    let finished;
-    try {finished=await rpc<boolean>('finish_calendar_work',{...completion,outcome});}
-    catch (error) {
-      if (job.kind==='calendar-write' || 'error' in outcome) throw error;
-      // A failed merge rolls back completion. Record a failed attempt without reapplying the event batch.
-      const code=(error as {code?:string}).code;
-      console.error('Calendar import could not save its batch',job.id,code && /^[0-9A-Z]{5,8}$/.test(code)?code:'');
-      finished=await rpc<boolean>('finish_calendar_work',{...completion,outcome:{error:'The calendar worker could not save the Teamup events.'}});
-    }
-    if (!finished) throw new HttpError(503,'The calendar worker lost its job lease. The queue will retry.');
+    await completeMirrorJob(job);
   }
   return processed;
+}
+
+async function syncNewCalendarEvent(target:string,session:EmployeeSession):Promise<CalendarCreateSync> {
+  try {
+    const job=await rpc<Job|null>('claim_calendar_create',{target});
+    if (!job) {
+      const popup=await rpc<CalendarPopup|null>('calendar_event_popup',{target},session);
+      return {status:popup?.event.sync_status ?? 'Pending',error:popup?.event.sync_error ?? undefined};
+    }
+    const failure=await completeMirrorJob(job);
+    if (!failure) return {status:'Synced'};
+    return {status:failure.terminal || job.attempts>=4?'Failed':'Pending',error:failure.error};
+  } catch (error) {
+    const code=(error as {code?:string}).code;
+    const safeCode=code && /^[0-9A-Z]{5,8}$/.test(code)?code:'';
+    console.error('Immediate Teamup creation left for the calendar worker',target,safeCode);
+    return {status:'Pending'};
+  }
 }
 
 export async function mirrorWebhook(raw:Buffer,signature:string,payload:unknown) {
@@ -423,7 +631,44 @@ export async function mirrorWebhook(raw:Buffer,signature:string,payload:unknown)
   return true;
 }
 
+export async function uploadCalendarDescriptionImage(req:Request,session:EmployeeSession) {
+  requireCalendarWrites();
+  const params=new URL(req.url).searchParams;
+  const calendar=id.parse(params.get('calendar'));
+  const draft=z.uuid().parse(params.get('draft'));
+  const target=z.uuid().nullable().parse(params.get('event'));
+  let connection:CalendarConnection|undefined;
+  if (target) {
+    const popup=await rpc<CalendarPopup|null>('calendar_event_popup',{target},session);
+    if (draft===target && popup?.event.calendar_id===calendar) connection=popup.connection;
+  } else {
+    const today=manilaDay();
+    const snapshot=await rpc<CalendarSnapshot>('calendar_snapshot',{first_day:today,last_day:today,client_filter:null},session);
+    connection=snapshot.connections.find(item=>item.id===calendar);
+  }
+  if (!connection?.can_edit || !connection.enabled || !connection.writes_enabled) {
+    throw new HttpError(403,'Calendar edit access is required to upload a description image.');
+  }
+  const source=await readDescriptionImage(req);
+  let image:DescriptionImageUpload;
+  if (demo()) {
+    image={name:source.name,path:'temp/'+source.name,size:source.bytes.length,mimetype:source.mimetype};
+  } else {
+    const result=await transport(connection,{operation:'descriptionUpload'});
+    if (result.status!==201 || !result.uploadLocation) throw new HttpError(502,'Teamup could not start the description image upload.');
+    image=await uploadNativeDescriptionImage(result.uploadLocation,source);
+  }
+  return signDescriptionUpload(image,{employee:session.employee.id,calendar,draft});
+}
+
 export async function mirrorRequest(method:string,segment:string|undefined,url:string,requestBody:()=>Promise<unknown>,session:EmployeeSession) {
+  if (method==='GET' && segment==='residential-incharge') {
+    return residentialInchargeField(await availableResidential(session));
+  }
+  if (method==='GET' && segment==='installation-reminders') {
+    const candidates=await rpc<InstallationReminder[]>('residential_installation_reminder_candidates',{},session);
+    return candidates.filter(isResidentialDoneEvent);
+  }
   if (method==='GET' && segment==='search') {
     const params=new URL(url).searchParams;
     const query=z.string().trim().min(2).max(120).parse(params.get('q')).toLowerCase();
@@ -465,8 +710,10 @@ export async function mirrorRequest(method:string,segment:string|undefined,url:s
         popup.teamup={version:remote.version,readonly:remote.readonly===true,recurring:recurring(remote),
           created_at:dateField(remote.creation_dt),updated_at:dateField(remote.update_dt),
           comments_enabled:typeof remote.comments_enabled==='boolean'?remote.comments_enabled:undefined,
-          attachment_count:Array.isArray(remote.attachments)?remote.attachments.length:undefined,description_has_links:linkedDescription(remote),
+          attachment_count:Array.isArray(remote.attachments)?remote.attachments.length:undefined,
+          unmanaged_attachments:hasUnmanagedAttachments(remote),description_has_links:linkedDescription(remote),
           images:canReadMedia?teamupImages(notesHtml(remote)):undefined,comments:canReadComments?teamupComments(remote.comments):undefined};
+        if (canReadMedia && popup.event.calendar_id==='residential') popup.incharge_ids=eventIncharge(remote);
       }
     }
     return popup;
@@ -536,9 +783,108 @@ export async function mirrorRequest(method:string,segment:string|undefined,url:s
     const parsed=eventInput.parse(await requestBody());
     const {op,...input}=parsed;
     if (op!=='accept_remote') requireCalendarWrites();
+    if (parsed.op==='mark_residential_done' || parsed.op==='move_to_installation') {
+      const moving=parsed.op==='move_to_installation';
+      const popup=await rpc<CalendarPopup|null>('calendar_event_popup',{target:parsed.id},session);
+      if (!popup?.connection.can_edit || !popup.connection.writes_enabled) {
+        throw new HttpError(403,'Residential calendar edit access is required.');
+      }
+      const event=popup.event;
+      if (event.revision!==parsed.revision || event.sync_status!=='Synced' || event.cancelled || event.recurring ||
+        !event.teamup_id || event.calendar_id!=='residential') {
+        throw new HttpError(409,'Only a current, synced Residential event can be updated. Refresh the event and try again.');
+      }
+      const done=isResidentialDoneEvent(event);
+      if (moving && !done) throw new HttpError(409,'Mark the Residential event DONE before moving it to Installation.');
+      if (!moving && done) return {id:event.id};
+      const remote=await fetchEvent(popup.connection,event.teamup_id);
+      if (!remote || remote.version!==event.version || recurring(remote) || remote.readonly ||
+        !remote.subcalendar_ids.every(sub=>popup.connection.subcalendars.includes(sub))) {
+        throw new HttpError(409,'The Residential event has changed or is unavailable in Teamup. Refresh it before updating.');
+      }
+      if (moving && hasTeamupDataThatBlocksMove(remote,true,true)) {
+        throw new HttpError(409,'Move this event in Teamup to handle attachments, custom fields, comments, or signups.');
+      }
+      let imageNames:string[]=[];
+      if (moving && Array.isArray(remote.attachments) && remote.attachments.length) {
+        try {imageNames=movableDescriptionImages(remote).map(image=>image.name);}
+        catch (error) {
+          if (error instanceof SyncIssue) throw new HttpError(409,error.message);
+          throw error;
+        }
+      }
+      if (!moving && hasUnmanagedAttachments(remote)) {
+        throw new HttpError(409,'Edit the title in Teamup to preserve its Teamup attachments.');
+      }
+      const title=event.details.title;
+      const assigned=moving || event.auto_incharge_title?eventIncharge(remote):[];
+      const field=assigned.length?await residentialInchargeField(popup.connection):undefined;
+      let handoff:z.infer<typeof inchargeHandoff>|undefined;
+      if (moving && field) {
+        const options=new Map(field.options.map(option=>[option.id,option.name]));
+        if (assigned.some(id=>!options.has(id))) throw new HttpError(409,'Review the unrecognized INCHARGE choices in Teamup before moving this event.');
+        handoff={ids:assigned,names:assigned.map(id=>options.get(id)).join(', ')};
+      }
+      const updatedDetails=moving
+        ? {...event.details,subcalendar_ids:[...new Set(parsed.subcalendar_ids)],
+          ...(handoff?{notes:plainHtml(notesWithIncharge(remote,handoff.names))}: {})}
+        : {...event.details,title:field?residentialAssignmentTitle(title,assigned,field,true)
+          :(title.startsWith('**')?'**DONE':'**DONE**')+title};
+      if (updatedDetails.title.length>255) {
+        throw new HttpError(422,'Shorten the event title before adding DONE.');
+      }
+      const validated=detailsSchema.parse(updatedDetails);
+      const updatedId=await rpc<string>('calendar_action',{op:'save',input:{id:parsed.id,revision:parsed.revision,
+        calendar_id:moving?'technical':'residential',confirmed:moving,
+        details:moving?{...validated,...(handoff?{crm_incharge_handoff:handoff}:{}),
+          ...(imageNames.length?{crm_copy_description_images:imageNames}:{})}:updatedDetails},allow_writes:writesEnabled()},session);
+      if (demo()) await processMirrorJobs(1,false);
+      return {id:updatedId};
+    }
+    let calendarInput:Record<string,unknown>=input;
+    if (parsed.op==='save' && parsed.calendar_id==='residential' && !parsed.details.location) {
+      throw new HttpError(422,'Enter a location in WHERE. Teamup requires it for Residential events.');
+    }
+    if (parsed.op==='save' && parsed.incharge_ids!==undefined) {
+      if (parsed.calendar_id!=='residential') throw new HttpError(422,'INCHARGE applies only to Residential events.');
+      const connection=await availableResidential(session,true);
+      let current:string[]=[];
+      let autoTitle=!parsed.id;
+      if (parsed.id) {
+        const popup=await rpc<CalendarPopup|null>('calendar_event_popup',{target:parsed.id},session);
+        if (popup?.event.calendar_id!=='residential' || !popup.connection.can_edit || !popup.event.teamup_id) {
+          throw new HttpError(403,'Residential calendar edit access is required.');
+        }
+        const remote=await fetchEvent(connection,popup.event.teamup_id);
+        if (!remote || !inScope(connection,remote)) throw new HttpError(409,'The Residential event is unavailable in Teamup.');
+        current=eventIncharge(remote);
+        autoTitle=popup.event.auto_incharge_title===true;
+      }
+      const field=await residentialInchargeField(connection);
+      const ids=validateIncharge(parsed.incharge_ids,field,current);
+      const title=autoTitle?residentialAssignmentTitle(parsed.details.title,ids,field):parsed.details.title;
+      calendarInput={...input,details:{...parsed.details,title,crm_incharge_ids:ids}};
+    }
+    if (parsed.op==='save' && parsed.description_images?.length) {
+      const draft=parsed.id ?? parsed.request_id;
+      if (!draft) throw new HttpError(422,'Open the event editor again before uploading images.');
+      if (parsed.id) {
+        const popup=await rpc<CalendarPopup|null>('calendar_event_popup',{target:parsed.id},session);
+        if (popup?.event.calendar_id!==parsed.calendar_id) {
+          throw new HttpError(422,'Save description images before moving the event to another calendar.');
+        }
+      }
+      const images=new Map<string,DescriptionImageUpload>();
+      for (const token of parsed.description_images) {
+        const image=readDescriptionUpload(token,{employee:session.employee.id,calendar:parsed.calendar_id,draft});
+        images.set(image.path,image);
+      }
+      calendarInput={...calendarInput,details:{...(calendarInput.details as CalendarDetails),crm_description_images:[...images.values()]}};
+    }
     const id=parsed.op==='save' && !parsed.id && parsed.request_id
-      ?await rpc('create_calendar_event_once',{request:parsed.request_id,input,allow_writes:writesEnabled()},session)
-      :await rpc('calendar_action',{op,input,allow_writes:writesEnabled()},session);
+      ?await rpc<string>('create_calendar_event_once',{request:parsed.request_id,input:calendarInput,allow_writes:writesEnabled()},session)
+      :await rpc<string>('calendar_action',{op,input:calendarInput,allow_writes:writesEnabled()},session);
+    if (parsed.op==='save' && !parsed.id) return {id,sync:await syncNewCalendarEvent(id,session)};
     if (demo()) await processMirrorJobs(1,false);
     return {id};
   }

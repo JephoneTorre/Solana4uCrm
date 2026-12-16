@@ -2,11 +2,14 @@
 
 import {useEffect,useRef,useState,type CSSProperties,type MouseEventHandler,type ReactNode} from 'react';
 import {CalendarDays,Check,ChevronDown,ChevronLeft,ChevronRight,MapPin,Plus,Search} from 'lucide-react';
-import type {CalendarConnection,CalendarEvent,CalendarPopup,CalendarSearchResult,CalendarSnapshot} from '../lib/calendar-model';
+import type {CalendarConnection,CalendarEvent,CalendarPopup,CalendarSaveResult,CalendarSearchResult,CalendarSnapshot} from '../lib/calendar-model';
+import {calendarColorText} from '../lib/calendar-model';
 import {manilaDay,roles,type Client} from '../lib/model';
 import {api,ApiError,Field,RecordForm} from './forms';
 import {dateLabel,Dialog,Empty,Section,timeLabel} from './workspace-ui';
-import {CalendarEventDetails,CalendarEventForm,eventDay,eventSpan,staffStyle,subcalendarColor,useCalendarSubcalendars} from './calendar-event-dialog';
+import {CalendarEventDetails,CalendarEventForm,eventDay,eventSpan,staffStyle,useCalendarSubcalendars} from './calendar-event-dialog';
+import {CalendarEventPreview,useCalendarEventPreview} from './calendar-event-preview';
+import {useWorkspacePreference} from './workspace-preferences';
 
 const date=(value:string)=>new Date(value+'T12:00:00+08:00');
 function shift(value:string,days:number) {
@@ -16,6 +19,15 @@ function shift(value:string,days:number) {
 }
 const dateTime=(value:string)=>dateLabel(value)+' '+timeLabel(value);
 type View='Month'|'Week'|'Agenda';
+type CalendarFilters={selected?:string[];combine:boolean;subcalendarOwner?:string;hiddenSubcalendars:number[]};
+const defaultFilters:CalendarFilters={combine:false,hiddenSubcalendars:[]};
+function isCalendarFilters(value:unknown):value is CalendarFilters {
+  if (!value || typeof value!=='object') return false;
+  const {selected,combine,subcalendarOwner,hiddenSubcalendars}=value as Partial<CalendarFilters>;
+  return (selected===undefined || (Array.isArray(selected) && selected.every(id=>typeof id==='string'))) &&
+    (subcalendarOwner===undefined || typeof subcalendarOwner==='string') && typeof combine==='boolean' &&
+    Array.isArray(hiddenSubcalendars) && hiddenSubcalendars.every(Number.isSafeInteger);
+}
 function daysFor(view:View,anchor:string) {
   if (view==='Agenda') return Array.from({length:28},(_,index)=>shift(anchor,index));
   const start=view==='Month'?anchor.slice(0,7)+'-01':anchor;
@@ -109,12 +121,7 @@ function eventColorStyle(colors:string[]):CSSProperties {
     const stops=colors.map((color,index)=>`${color} ${100*index/colors.length}% ${100*(index+1)/colors.length}%`);
     return {'--event-stripe':`linear-gradient(${stops.join(', ')})`} as CSSProperties;
   }
-  const [r,g,b]=[1,3,5].map(offset=>{
-    const value=parseInt(first.slice(offset,offset+2),16)/255;
-    return value<=0.04045?value/12.92:((value+0.055)/1.055)**2.4;
-  });
-  const luminance=0.2126*r+0.7152*g+0.0722*b;
-  return {'--event-background':first,'--event-stripe':first,'--event-text':luminance>0.179?'#000':'#fff'} as CSSProperties;
+  return {'--event-background':first,'--event-stripe':first,'--event-text':calendarColorText(first)} as CSSProperties;
 }
 
 function timedEvents(day:string,events:CalendarEvent[]) {
@@ -141,9 +148,9 @@ function timedEvents(day:string,events:CalendarEvent[]) {
   return groups.flatMap(group=>group.events.map(slot=>({...slot,lanes:group.lanes.length})));
 }
 
-function WeekSchedule({days,events,name,style,open,create,highlight}:{days:string[];events:CalendarEvent[];
+function WeekSchedule({days,events,name,style,open,create,highlight,preview}:{days:string[];events:CalendarEvent[];
   name:(event:CalendarEvent)=>string|undefined;style:(event:CalendarEvent)=>CSSProperties;
-  open:(event:CalendarEvent)=>void;create?:CreateEvent;highlight?:string}) {
+  open:(event:CalendarEvent)=>void;create?:CreateEvent;highlight?:string;preview:ReturnType<typeof useCalendarEventPreview>['handlers']}) {
   const scroll=useRef<HTMLDivElement>(null);
   const pendingClick=useRef<ReturnType<typeof setTimeout>>(undefined);
   const [focusedSlot,setFocusedSlot]=useState<string>();
@@ -168,8 +175,9 @@ function WeekSchedule({days,events,name,style,open,create,highlight}:{days:strin
         {days.map(day=><div key={day} className={day===manilaDay()?'calendar-week-current':''} onDoubleClick={createInCell(day,create)}>
           <strong>{weekday.format(date(day))}</strong>
           {allDay(day).map(event=><button key={event.id} className="calendar-week-event all-day" style={style(event)}
+            {...preview(event.id,'week-all-day-'+day+'-'+event.id)}
             data-calendar-highlight={event.id===highlight && day===eventDay(event.details.start_dt)?event.id:undefined}
-            onClick={()=>open(event)} title={name(event)}>{event.details.title || 'Untitled event'}</button>)}
+            onClick={()=>open(event)}>{event.details.title || 'Untitled event'}</button>)}
         </div>)}
       </div>
       <div className="calendar-week-body">
@@ -204,9 +212,10 @@ function WeekSchedule({days,events,name,style,open,create,highlight}:{days:strin
           })}
           {slots.map(({event,start,end,lane,lanes})=>
             <button key={event.id} className="calendar-week-event timed"
+              {...preview(event.id,'week-timed-'+day+'-'+event.id)}
               data-calendar-highlight={event.id===highlight && day===eventDay(event.details.start_dt)?event.id:undefined}
               style={{...style(event),top:start/14.4+'%',height:(end-start)/14.4+'%',left:lane/lanes*100+'%',width:100/lanes+'%'}}
-              onClick={()=>open(event)} title={[event.details.title,name(event),eventSpan(event.details)].filter(Boolean).join(' · ')}>
+              onClick={()=>open(event)}>
               <strong>{event.details.title || 'Untitled event'}</strong>
               <span>{timeLabel(event.details.start_dt)} · {event.details.who || name(event)}</span>
               {event.sync_status!=='Synced' && <span>{event.sync_status}</span>}
@@ -217,14 +226,12 @@ function WeekSchedule({days,events,name,style,open,create,highlight}:{days:strin
   </div>;
 }
 
-export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShared,onChange}:{clients:Client[];client?:Client;legacy?:(mirrored:string[])=>ReactNode;
-  sharedEvent?:string;onOpenShared?:()=>void;onChange?:()=>void}) {
+export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShared,onChange,preferenceKey}:{clients:Client[];client?:Client;legacy?:(mirrored:string[])=>ReactNode;
+  sharedEvent?:string;onOpenShared?:()=>void;onChange?:()=>void;preferenceKey?:string}) {
   const [view,setView]=useState<View>(()=>typeof window!=='undefined' && window.matchMedia('(max-width: 800px)').matches?'Agenda':'Week');
   const [anchor,setAnchor]=useState(manilaDay);
-  const [selected,setSelected]=useState<string[]>();
-  const [combine,setCombine]=useState(false);
+  const [filters,setFilters]=useWorkspacePreference(preferenceKey,defaultFilters,isCalendarFilters);
   const calendarPicker=useRef<HTMLDetailsElement>(null);
-  const [hiddenSubcalendars,setHiddenSubcalendars]=useState<number[]>([]);
   const [snapshot,setSnapshot]=useState<CalendarSnapshot>();
   const [editor,setEditor]=useState<{id?:string;event?:CalendarEvent;mode:'save'|'inspect';day?:string;time?:string;calendar?:string;staff?:number}>();
   const [popupResult,setPopupResult]=useState<{id:string;value?:CalendarPopup;error?:string}>();
@@ -232,6 +239,8 @@ export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShare
   const [query,setQuery]=useState('');
   const [search,setSearch]=useState<{loading?:boolean;results?:CalendarSearchResult[];more?:boolean;error?:string}>({});
   const [highlight,setHighlight]=useState<CalendarSearchResult>();
+  const preview=useCalendarEventPreview();
+  const dismissPreview=preview.dismiss;
   const searchRequest=useRef(0);
   const jumped=useRef<CalendarSearchResult>(undefined);
   const calendarContent=useRef<HTMLDivElement>(null);
@@ -239,6 +248,7 @@ export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShare
   const from=client?shift(manilaDay(),-365):days[0];
   const to=client?shift(manilaDay(),365):days[days.length-1];
   const path='calendars?from='+from+'&to='+to+(client?'&client='+client.id:'');
+  useEffect(()=>dismissPreview(),[anchor,view,dismissPreview]);
   useEffect(()=>{
     let active=true;
     const load=async()=>{
@@ -275,12 +285,17 @@ export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShare
   },[eventId]);
   const connections=snapshot?.connections ?? [];
   const editable=connections.filter(c=>c.can_edit);
+  const installation=editable.find(connection=>connection.id==='technical' && connection.enabled && connection.writes_enabled);
+  const {combine}=filters;
+  const availableSelection=snapshot?filters.selected?.filter(id=>connections.some(c=>c.id===id)):filters.selected;
+  const selected=filters.selected?.length && !availableSelection?.length?undefined:availableSelection;
   const visible=selected ?? connections.map(c=>c.id);
   const focused=!client && visible.length===1?connections.find(c=>c.id===visible[0]):undefined;
+  const hiddenSubcalendars=focused && focused.id===filters.subcalendarOwner?filters.hiddenSubcalendars:[];
   const subcalendarsByConnection=useCalendarSubcalendars(connections.filter(c=>c.enabled).map(c=>c.id));
   const subcalendars=focused?.enabled?subcalendarsByConnection[focused.id]?.items ?? []:[];
   const visibleEditable=client?editable:editable.filter(connection=>visible.includes(connection.id));
-  const events=(snapshot?.events ?? []).filter(event=>client || (visible.includes(event.calendar_id)
+  const events=(snapshot?.events ?? []).filter(event=>client || event.id===highlight?.id || (visible.includes(event.calendar_id)
     && (!focused || event.details.subcalendar_ids.some(id=>!hiddenSubcalendars.includes(id)))));
   useEffect(()=>{
     if (!highlight || jumped.current===highlight) return;
@@ -296,15 +311,19 @@ export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShare
   const eventConnection=(event:CalendarEvent)=>connections.find(c=>c.id===event.calendar_id);
   const eventStyle=(event:CalendarEvent)=>{
     const items=subcalendarsByConnection[event.calendar_id]?.items;
-    const allowed=eventConnection(event)?.subcalendars;
-    const colors=event.details.subcalendar_ids.filter(id=>allowed?.includes(id) && (!focused || !hiddenSubcalendars.includes(id)))
-      .map(id=>subcalendarColor(items?.find(item=>item.id===id),id));
+    const colors=event.details.subcalendar_ids.flatMap(id=>items?.find(item=>item.id===id)?.color ?? []);
     return eventColorStyle([...new Set(colors)]);
   };
   function chooseCalendar(id?:string) {
+    dismissPreview();
     setHighlight(undefined);
-    setHiddenSubcalendars([]);
-    setSelected(id===undefined?undefined:combine?(visible.includes(id)?visible.filter(value=>value!==id):[...visible,id]):[id]);
+    const next=id===undefined?undefined:combine?(visible.includes(id)?visible.filter(value=>value!==id):[...visible,id]):[id];
+    if ((!selected && !next) ||
+      (selected && next && selected.length===next.length && selected.every((value,index)=>value===next[index]))) {
+      closeCalendarPicker();
+      return;
+    }
+    setFilters({selected:next,combine,hiddenSubcalendars:[]});
     if (id===undefined || !combine) closeCalendarPicker();
   }
   function closeCalendarPicker() {
@@ -323,8 +342,6 @@ export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShare
   }
   function jumpTo(result:CalendarSearchResult) {
     setAnchor(eventDay(result.start));
-    setSelected(current=>!current || current.includes(result.calendar_id)?current:[...current,result.calendar_id]);
-    setHiddenSubcalendars([]);
     setHighlight({...result});
     setSearch({});
   }
@@ -347,25 +364,43 @@ export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShare
       if (request===searchRequest.current) setSearch({error:(error as Error).message});
     }
   }
-  const save=async (input:Record<string,unknown>)=>(await api<{id:string}>('calendars/event',input)).id;
-  function saved() {
-    setEditor(undefined);
-    setNotice('Calendar change saved.');
+  const save=(input:Record<string,unknown>)=>api<CalendarSaveResult>('calendars/event',input);
+  async function reloadPopup(id:string) {
+    setPopupResult({id,value:await api<CalendarPopup>('calendars/event?id='+encodeURIComponent(id))});
+  }
+  function refreshCalendar() {
     void api<CalendarSnapshot>(path).then(setSnapshot).catch(error=>setNotice(error.message));
     onChange?.();
   }
+  function saved(message='Calendar change saved.') {
+    setEditor(undefined);
+    setNotice(message);
+    refreshCalendar();
+  }
+  function eventSaved({sync}:CalendarSaveResult) {
+    if (sync?.status==='Synced') saved('Event created in Teamup.');
+    else if (sync?.status==='Failed') saved('Event saved in the CRM. '+(sync.error ?? 'Teamup could not create it.'));
+    else if (sync?.status==='Pending') saved('Event saved in the CRM. Teamup sync is pending.');
+    else saved();
+  }
   function create(day=anchor,time?:string) {
+    dismissPreview();
     const calendar=visibleEditable.length===1?visibleEditable[0]:undefined;
     const staff=calendar?.id===focused?.id?subcalendars.filter(item=>!item.readonly&&!hiddenSubcalendars.includes(item.id)):[];
     setEditor(current=>current ?? {mode:'save',day,time,calendar:calendar?.id,staff:staff.length===1?staff[0].id:undefined});
   }
-  const inspect=(event:CalendarEvent)=>setEditor({id:event.id,event,mode:'inspect'});
+  const inspect=(event:CalendarEvent)=>{
+    dismissPreview();
+    setEditor({id:event.id,event,mode:'inspect'});
+  };
+  const previewEvent=preview.target && events.find(event=>event.id===preview.target?.eventId);
   const add=visibleEditable.length>0 && <button className="primary" onClick={()=>create()}><Plus size={16}/>New event</button>;
   const renderRows=(rows:CalendarEvent[])=><ul className="record-list">{rows.map(event=>{
     const connection=eventConnection(event);
     const linked=clients.find(item=>item.id===event.client_id);
     return <li className="record calendar-agenda-entry" key={event.id} style={eventStyle(event)}><span className="record-marker visit-marker"><CalendarDays size={17}/></span>
-      <div className="grow"><button className="record-title" data-calendar-highlight={event.id===highlight?.id?event.id:undefined} onClick={()=>inspect(event)}>{event.details.title || 'Untitled event'}</button>
+      <div className="grow"><button className="record-title" {...preview.handlers(event.id,'agenda-'+event.id)}
+        data-calendar-highlight={event.id===highlight?.id?event.id:undefined} onClick={()=>inspect(event)}>{event.details.title || 'Untitled event'}</button>
         <p className="record-meta">{connection?.name} · {eventSpan(event.details)}{linked && ' · '+linked.isb}</p>
         {event.details.who && <p className="record-meta">{event.details.who}</p>}
         {event.details.location && <p className="visit-address"><MapPin size={14}/>{event.details.location}</p>}
@@ -435,7 +470,9 @@ export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShare
           <button onClick={()=>{setHighlight(undefined);setAnchor(manilaDay());}}>Today</button>
           <button aria-label="Next period" onClick={()=>navigate(1)}><ChevronRight size={18}/></button>
           <input type="date" aria-label="Calendar date" value={anchor} onChange={e=>{if(e.target.value){setHighlight(undefined);setAnchor(e.target.value);}}}/>
-          <button aria-pressed={combine} onClick={()=>{setCombine(!combine);if(!combine && !selected) setSelected([]);}}>Combine calendars</button>
+          <button aria-pressed={combine} onClick={()=>setFilters({
+            ...filters,selected:!combine && !selected?[]:selected,combine:!combine
+          })}>Combine calendars</button>
         </div>
         <div className="actions"><div className="view-switch" aria-label="Calendar view">{(['Month','Week','Agenda'] as const).map(value=>
           <button key={value} aria-pressed={view===value} onClick={()=>setView(value)}>{value}</button>)}</div>{add}</div>
@@ -443,11 +480,12 @@ export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShare
       {subcalendars.length>0 && <section className="calendar-subcalendars" aria-labelledby="calendar-subcalendars-heading">
         <h2 id="calendar-subcalendars-heading">Sub-calendars</h2>
         <div className="calendar-subcalendar-list">
-          {subcalendars.map(sub=><label key={sub.id} className="calendar-subcalendar-toggle" style={staffStyle(sub,sub.id)}>
+          {subcalendars.map(sub=><label key={sub.id} className="calendar-subcalendar-toggle" style={staffStyle(sub)}>
             <span className="calendar-subcalendar-check">
               <input type="checkbox" checked={!hiddenSubcalendars.includes(sub.id)} onChange={event=>{
                 const {checked}=event.currentTarget;
-                setHiddenSubcalendars(current=>checked?current.filter(id=>id!==sub.id):[...current,sub.id]);
+                setFilters({selected,combine,subcalendarOwner:focused?.id,hiddenSubcalendars:checked
+                  ?hiddenSubcalendars.filter(id=>id!==sub.id):[...hiddenSubcalendars,sub.id]});
               }}/>
               <Check size={13} strokeWidth={3} aria-hidden="true"/>
             </span>
@@ -461,7 +499,8 @@ export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShare
     </Section>:view==='Agenda'?<Section title={focused?focused.name+' agenda':'Calendar agenda'}>
       {events.length?renderRows(events):<Empty>No events in this period.</Empty>}
     </Section>:view==='Week'?<Section title={(focused?focused.name+' · ':'')+'Week of '+dateLabel(date(days[0]).toISOString())}>
-      <WeekSchedule days={days} events={events} name={event=>eventConnection(event)?.name} style={eventStyle} open={inspect} create={visibleEditable.length>0?create:undefined} highlight={highlight?.id}/>
+      <WeekSchedule days={days} events={events} name={event=>eventConnection(event)?.name} style={eventStyle} open={inspect}
+        create={visibleEditable.length>0?create:undefined} highlight={highlight?.id} preview={preview.handlers}/>
     </Section>:<Section title={new Intl.DateTimeFormat('en-PH',{month:'long',year:'numeric',timeZone:'Asia/Manila'}).format(date(anchor))}>
       <div className="calendar-mirror-scroll"><div className={'calendar-mirror-grid '+view.toLowerCase()}>
         {['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(day=><div className="calendar-mirror-weekday" key={day}>{day}</div>)}
@@ -470,7 +509,8 @@ export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShare
           onDoubleClick={createInCell(day,visibleEditable.length?create:undefined)}>
           <span>{day.slice(-2)}</span>
           {events.filter(event=>!event.cancelled && eventDay(event.details.start_dt)<=day && eventDay(event.details.end_dt)>=day).map(event=>
-            <button key={event.id} className="calendar-mirror-entry" style={eventStyle(event)} onClick={()=>inspect(event)}
+            <button key={event.id} className="calendar-mirror-entry" title="" style={eventStyle(event)} onClick={()=>inspect(event)}
+              {...preview.handlers(event.id,'month-'+day+'-'+event.id)}
               data-calendar-highlight={event.id===highlight?.id && day===eventDay(event.details.start_dt)?event.id:undefined}>
               <small>{eventConnection(event)?.name}</small><strong>{event.details.title || 'Untitled event'}</strong>
               <span>{event.details.all_day?'All day':timeLabel(event.details.start_dt)} · {event.sync_status}</span>
@@ -478,14 +518,24 @@ export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShare
         </div>)}
       </div></div>
     </Section>}</div>
+    {!editor && previewEvent && preview.target && <CalendarEventPreview id={preview.id} event={previewEvent} anchor={preview.target.anchor}
+      calendar={eventConnection(previewEvent)?.name} isb={clients.find(client=>client.id===previewEvent.client_id)?.isb}
+      colors={eventStyle(previewEvent)} keepOpen={preview.keepOpen} leave={preview.leave}/>}
     {editor?.mode==='save' && <CalendarEventForm event={activeEvent} popup={activePopup?.value}
       initial={editor.day ?? anchor} initialTime={editor.time} initialCalendar={editor.calendar} initialStaff={editor.staff}
       clients={clients} client={client} connections={activeEvent?editable:visibleEditable} remoteChanged={remoteChanged}
-      close={()=>setEditor(activeEvent?{id:activeEvent.id,mode:'inspect'}:undefined)} save={save} saved={saved}/>}
+      close={()=>setEditor(activeEvent?{id:activeEvent.id,mode:'inspect'}:undefined)} save={save} saved={eventSaved}/>}
     {editor?.mode==='inspect' && eventId && <CalendarEventDetails key={eventId} popup={activePopup?.value ?? cachedPopup}
       loading={!activePopup} error={activePopup?.error ?? ''} clients={clients} close={()=>setEditor(undefined)}
+      installation={installation} installationStaff={installation && subcalendarsByConnection[installation.id]}
       edit={()=>{if(activePopup?.value) setEditor({id:eventId,mode:'save',event:activePopup.value.event});}}
-      reload={async()=>setPopupResult({id:eventId,value:await api<CalendarPopup>('calendars/event?id='+encodeURIComponent(eventId))})}
-      action={async input=>{await save(input);saved();}}/>}
+      reload={()=>reloadPopup(eventId)}
+      action={async input=>{
+        await save(input);
+        if (input.op==='mark_residential_done') {
+          refreshCalendar();
+          await reloadPopup(eventId).catch(()=>{});
+        } else saved(input.op==='move_to_installation'?'Move queued for Teamup sync.':undefined);
+      }}/>}
   </>;
 }

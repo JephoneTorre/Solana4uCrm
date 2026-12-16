@@ -1,5 +1,5 @@
 export type TeamupRequest = {
-  operation:'list'|'changes'|'subcalendars'|'lookup'|'get'|'create'|'update'|'delete';
+  operation:'list'|'changes'|'configuration'|'subcalendars'|'descriptionUpload'|'lookup'|'get'|'create'|'update'|'delete';
   id?:string|null; start_day?:string; end_day?:string; changed_since?:number;
   event?:Record<string,unknown>;
 };
@@ -18,6 +18,7 @@ const teamupColors = [
 
 export function teamupColor(value:unknown) {
   if (typeof value==='number' && Number.isInteger(value)) return teamupColors[value];
+  if (typeof value==='string' && /^\d{1,2}$/.test(value)) return teamupColors[Number(value)];
   if (typeof value==='string' && /^#?[a-f\d]{6}$/i.test(value)) return '#'+value.replace(/^#/,'').toLowerCase();
 }
 
@@ -25,12 +26,13 @@ export async function requestTeamup(calendar:string,token:string,input:TeamupReq
   const {operation,event}=input;
   const byId=['get','update','delete'].includes(operation);
   if (!/^[A-Za-z0-9]+$/.test(calendar) || (byId && !input.id)) throw new Error('Invalid Teamup request configuration.');
-  const path=operation==='subcalendars'?'/subcalendars':'/events'+(byId?'/'+encodeURIComponent(input.id!):'');
+  const path=operation==='descriptionUpload'?'/attachments/uploadurl':
+    operation==='subcalendars' || operation==='configuration'?'/'+operation:'/events'+(byId?'/'+encodeURIComponent(input.id!):'');
   const url=new URL('https://api.teamup.com/'+calendar+path);
   const methods:Partial<Record<TeamupRequest['operation'],string>>={create:'POST',update:'PUT',delete:'DELETE'};
   const method=methods[operation] ?? 'GET';
   const hasBody=method==='POST' || method==='PUT';
-  if (!['subcalendars','delete'].includes(operation)) {
+  if (!['configuration','subcalendars','descriptionUpload','delete'].includes(operation)) {
     url.searchParams.set('format','html');
     url.searchParams.set('tz','Asia/Manila');
   }
@@ -57,5 +59,6 @@ export async function requestTeamup(calendar:string,token:string,input:TeamupReq
     throw new Error('Teamup request could not be confirmed.');
   }
   const body=await response.json().catch(()=>undefined);
+  if (operation==='descriptionUpload') return {status:response.status,body,uploadLocation:response.headers.get('location') ?? undefined};
   return {status:response.status,body};
 }

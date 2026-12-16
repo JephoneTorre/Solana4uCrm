@@ -91,8 +91,8 @@
     },
     {
       "parameters": {
-        "method": "={{ ({list:'GET',changes:'GET',lookup:'GET',subcalendars:'GET',get:'GET',create:'POST',update:'PUT',delete:'DELETE'})[$json.operation] }}",
-        "url": "={{ 'https://api.teamup.com/' + encodeURIComponent($json.calendar) + ($json.operation==='subcalendars' ? '/subcalendars' : '/events') + (['get','update','delete'].includes($json.operation) ? '/' + encodeURIComponent($json.id) : '') + '?' + ({list:'startDate=' + $json.start_day + '&endDate=' + $json.end_day + '&tz=Asia%2FManila&format=html',lookup:'startDate=' + $json.start_day + '&endDate=' + $json.end_day + '&tz=Asia%2FManila&format=html',changes:'modifiedSince=' + $json.changed_since + '&tz=Asia%2FManila&format=html',subcalendars:'',get:'tz=Asia%2FManila&format=html',create:'inputFormat=html&format=html&tz=Asia%2FManila',update:'inputFormat=html&format=html&tz=Asia%2FManila',delete:'version=' + encodeURIComponent($json.event.version)})[$json.operation] }}",
+        "method": "={{ ({list:'GET',changes:'GET',lookup:'GET',configuration:'GET',subcalendars:'GET',descriptionUpload:'GET',get:'GET',create:'POST',update:'PUT',delete:'DELETE'})[$json.operation] }}",
+        "url": "={{ 'https://api.teamup.com/' + encodeURIComponent($json.calendar) + ($json.operation==='descriptionUpload' ? '/attachments/uploadurl' : ['subcalendars','configuration'].includes($json.operation) ? '/' + $json.operation : '/events') + (['get','update','delete'].includes($json.operation) ? '/' + encodeURIComponent($json.id) : '') + '?' + ({list:'startDate=' + $json.start_day + '&endDate=' + $json.end_day + '&tz=Asia%2FManila&format=html',lookup:'startDate=' + $json.start_day + '&endDate=' + $json.end_day + '&tz=Asia%2FManila&format=html',changes:'modifiedSince=' + $json.changed_since + '&tz=Asia%2FManila&format=html',configuration:'',subcalendars:'',descriptionUpload:'',get:'tz=Asia%2FManila&format=html',create:'inputFormat=html&format=html&tz=Asia%2FManila',update:'inputFormat=html&format=html&tz=Asia%2FManila',delete:'version=' + encodeURIComponent($json.event.version)})[$json.operation] }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpCustomAuth",
         "sendHeaders": true,
@@ -140,7 +140,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ {status:$json.statusCode,body:$json.body} }}",
+        "responseBody": "={{ {status:$json.statusCode,body:$json.body,uploadLocation:$('Map Teamup event').item.json.operation==='descriptionUpload' ? $json.headers?.location : undefined} }}",
         "options": {}
       },
       "id": "respond",
