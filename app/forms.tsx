@@ -1,7 +1,7 @@
 'use client';
 import {useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {Paperclip,Sparkles} from 'lucide-react';
-import {draftFields,demoMessage,emptyDraft,localVisit,sources,stages,roles,taskStatuses,proposalStatuses,visitKinds,
+import {draftFields,demoMessage,emptyDraft,localVisit,sources,roles,taskStatuses,proposalStatuses,visitKinds,
   type Calendar,type Draft,type Client,type ClientFile,type Employee,type Inquiry,type Proposal,type Task,type Visit} from '../lib/model';
 
 export class ApiError extends Error {
@@ -157,13 +157,12 @@ export function IntakeForm({clients,review,demo,files,onSave}:Readonly<{clients:
 }
 export function ClientForm({client,employees,done}:{client:Client;employees:Employee[];done:()=>Promise<void>}) {
   return <RecordForm submit={async form=>{await write({op:'client',id:client.id,name:string(form,'name'),contact:string(form,'contact'),
-    address:string(form,'address'),interest:string(form,'interest'),stage:string(form,'stage'),owner:optional(form,'owner'),
+    address:string(form,'address'),interest:string(form,'interest'),owner:optional(form,'owner'),
     next_action:string(form,'next_action'),archive_folder:string(form,'archive_folder')});await done();}}>
     <Field title="Client name"><input name="name" required defaultValue={client.name}/></Field>
     <Field title="Contact"><input name="contact" defaultValue={client.contact}/></Field>
     <Field title="Site address" wide><input name="address" defaultValue={client.address}/></Field>
     <Field title="Product interest"><input name="interest" defaultValue={client.interest}/></Field>
-    <Field title="Stage"><select name="stage" defaultValue={client.stage}>{options(stages)}</select></Field>
     <Field title="Owner"><People name="owner" employees={employees} selected={client.owner} blank="Unassigned"/></Field>
     <Field title="Next action"><input name="next_action" defaultValue={client.next_action}/></Field>
     <Field title="Approved archive folder name under 04 ASB_LEADS" wide><input name="archive_folder" defaultValue={client.archive_folder ?? ''}/></Field>

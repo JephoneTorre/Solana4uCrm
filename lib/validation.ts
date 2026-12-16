@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {roles, stages, sources, taskStatuses, visitKinds, proposalStatuses, draftFields} from './model';
+import {netMeteringStatuses,requirementStatuses} from './net-metering';
 
 const uuid = z.uuid();
 const text = (max: number) => z.string().trim().max(max);
@@ -17,7 +18,7 @@ export const writeSchema = z.discriminatedUnion('op',[
   z.object({op:z.literal('inquiry'),id:uuid.optional(),source:z.enum(sources),raw_text:text(12000),draft:draftSchema,
     isb:text(64),matched_client:uuid.nullable(),approved:z.literal(true),create_client:z.boolean()}),
   z.object({op:z.literal('client'),id:uuid,name:required(200),contact:text(200),address:text(500),interest:text(500),
-    stage:z.enum(stages),owner:uuid.nullable(),next_action:text(500),archive_folder:folder}),
+    stage:z.enum(stages).optional(),owner:uuid.nullable(),next_action:text(500),archive_folder:folder}),
   z.object({op:z.literal('task'),client_id:uuid,title:required(300),assignee:uuid,due_date:day}),
   z.object({op:z.literal('task_status'),id:uuid,status:z.enum(taskStatuses),pending_reason:text(500).nullable(),next_check:day}),
   z.object({op:z.literal('visit'),client_id:uuid,id:uuid.optional(),kind:z.enum(visitKinds),engineer:uuid,
@@ -39,3 +40,22 @@ export const emailSchema = z.email().max(254).transform(value=>value.toLowerCase
 export const approvalSchema = z.object({email:emailSchema,name:required(200),role:z.enum(roles),password:z.string().min(12).refine(value=>Buffer.byteLength(value,'utf8')<=72).optional()});
 export const passwordSignInSchema = z.object({email:emailSchema,password:z.string().min(1).max(1024)});
 export const extractionSchema = z.object({text:required(12000)});
+
+const netMeteringClient = {client_id:uuid};
+const netMeteringPhase = z.number().int().min(1).max(4);
+export const netMeteringSchema = z.discriminatedUnion('op',[
+  z.object({...netMeteringClient,op:z.literal('move'),status:z.enum(netMeteringStatuses),pending_reason:text(500)}),
+  z.object({...netMeteringClient,op:z.literal('requirement'),phase:netMeteringPhase,id:uuid.optional(),
+    label:required(160),status:z.enum(requirementStatuses),file_id:uuid.nullable()}),
+  z.object({...netMeteringClient,op:z.literal('remind'),phase:netMeteringPhase,assignee:uuid,due_date:z.iso.date()}),
+  z.object({...netMeteringClient,op:z.literal('utility_activated')}),
+  z.object({...netMeteringClient,op:z.literal('final_turnover'),notified:z.literal(true),
+    documents_handed_over:z.literal(true),credits_explained:z.literal(true)})
+]);
+export type NetMeteringAction = z.infer<typeof netMeteringSchema>;
+export const projectWorkflowSchema = z.discriminatedUnion('op',[
+  z.object({...netMeteringClient,op:z.literal('choice'),requested:z.boolean()}),
+  z.object({...netMeteringClient,op:z.literal('advance'),expected_stage:z.enum(stages),note:text(500).optional()}),
+  z.object({...netMeteringClient,op:z.literal('close_lost'),expected_stage:z.enum(stages),note:text(500).optional()})
+]);
+export type ProjectWorkflowAction = z.infer<typeof projectWorkflowSchema>;

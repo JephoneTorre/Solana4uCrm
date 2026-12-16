@@ -5,7 +5,7 @@ import {
   HttpError,approveEmployee,demo,demoQuery,downloadFile,employeeSession,env,liveAdmin,liveSession,mirroredProvider,rpc,
   safeEqual,setDemoSession,storedSize,writeDemoFile,type EmployeeSession
 } from '../../../lib/server';
-import {approvalSchema,extractionSchema,passwordSignInSchema,writeSchema} from '../../../lib/validation';
+import {approvalSchema,extractionSchema,netMeteringSchema,passwordSignInSchema,projectWorkflowSchema,writeSchema} from '../../../lib/validation';
 import {extractDraft,processCalendarJobs,teamupCalendarId} from '../../../lib/integrations';
 import {mirrorRequest,mirrorWebhook,processMirrorJobs,requireCalendarWrites,uploadCalendarDescriptionImage} from '../../../lib/calendar-mirror';
 import {directTeamup} from '../../../lib/teamup-api';
@@ -163,6 +163,23 @@ async function route(req:Request,parts:string[]) {
   if (method!=='GET') checkOrigin(req);
   if (parts[0]==='auth' && method==='POST' && parts.length===2 && ['login','logout'].includes(parts[1])) return auth(req,parts[1]);
   const session = await employeeSession();
+  if (parts[0]==='project-workflow' && parts.length===1 && method==='POST') {
+    const {op,...input}=projectWorkflowSchema.parse(await body(req));
+    return json({id:await rpc<string>('project_workflow',{op,input},session)});
+  }
+  if (parts[0]==='net-metering' && parts.length===1) {
+    if (method==='GET') {
+      const target=new URL(req.url).searchParams.get('client_id');
+      return json(await rpc('net_metering_board',{target:target===null?null:uuid.parse(target)},session));
+    }
+    if (method==='POST') {
+      const {op,...input}=netMeteringSchema.parse(await body(req));
+      const target=await rpc<string>('net_metering_write',{op,input},session);
+      const [updated]=await rpc<unknown[]>('net_metering_board',{target},session);
+      if (!updated) throw new HttpError(409,'The net metering application has changed. Refresh the board.');
+      return json(updated);
+    }
+  }
   if (parts[0]==='calendars' && parts[1]==='description-image' && parts.length===2 && method==='POST') {
     return json(await uploadCalendarDescriptionImage(req,session));
   }

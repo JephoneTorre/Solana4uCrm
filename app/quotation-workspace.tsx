@@ -3,8 +3,8 @@
 import {useEffect,useId,useRef,useState,type FormEvent} from 'react';
 import {Calculator,ChevronDown,FileText,Plus,Printer,Trash2} from 'lucide-react';
 import {filterCards,type DirectoryCard} from '../lib/client-directory';
-import {manilaDay} from '../lib/model';
-import {Field} from './forms';
+import {manilaDay,type Client} from '../lib/model';
+import {Field,write} from './forms';
 import styles from './quotation-workspace.module.css';
 
 type AddOn = {id:number;description:string;quantity:string;price:string};
@@ -99,14 +99,19 @@ function ClientPicker({clients,directoryError,selected,onSelect}:{
   </div>;
 }
 
-export function QuotationWorkspace({clients,directoryError}:{clients?:DirectoryCard[];directoryError:string}) {
-  const [selectedClient,setSelectedClient] = useState<ClientChoice|null>(null);
-  const [name,setName] = useState('');
-  const [address,setAddress] = useState('');
+export function QuotationWorkspace({clients,directoryError,initialClient,canSave,onSave}:{
+  clients?:DirectoryCard[];directoryError:string;initialClient?:Client;canSave:boolean;onSave:()=>Promise<void>;
+}) {
+  const [selectedClient,setSelectedClient] = useState<ClientChoice|null>(initialClient ?? null);
+  const [name,setName] = useState(initialClient?.name ?? '');
+  const [address,setAddress] = useState(initialClient?.address ?? '');
   const [packageName,setPackageName] = useState('');
   const [packagePrice,setPackagePrice] = useState('');
   const [addOns,setAddOns] = useState<AddOn[]>([]);
   const [draft,setDraft] = useState<QuotationDraft>();
+  const [savedDraft,setSavedDraft] = useState<QuotationDraft>();
+  const [saving,setSaving] = useState(false);
+  const [saveError,setSaveError] = useState<{draft:QuotationDraft;message:string}>();
   const [error,setError] = useState('');
   const nextAddOn = useRef(0);
   const previewHeading = useRef<HTMLHeadingElement>(null);
@@ -152,6 +157,20 @@ export function QuotationWorkspace({clients,directoryError}:{clients?:DirectoryC
     setError('');
     setDraft({date:manilaDay(),currency:'PHP',client:{id:selectedClient?.id ?? null,isb:selectedClient?.isb ?? null,
       name:name.trim(),address:address.trim()},lines,totalCentavos:total});
+  }
+
+  async function saveDraft(quotation:QuotationDraft) {
+    const client_id=quotation.client.id;
+    if (!client_id || saving || savedDraft===quotation) return;
+    const notes=quotation.lines.map(line=>`${line.description} × ${line.quantity} · ${money(lineTotal(line))}`).join('\n');
+    setSaving(true);setSaveError(undefined);
+    try {
+      if (notes.length>4000) throw new Error('Shorten the item names before saving this quotation to the client.');
+      await write({op:'proposal',client_id,title:quotation.lines[0].description,amount:quotation.totalCentavos/100,status:'Draft',notes});
+      setSavedDraft(quotation);
+      await onSave();
+    } catch (issue) {setSaveError({draft:quotation,message:(issue as Error).message});}
+    finally {setSaving(false);}
   }
 
   return <div className={styles.workspace}>
@@ -213,6 +232,11 @@ export function QuotationWorkspace({clients,directoryError}:{clients?:DirectoryC
         </table>
       </div>
       <dl className={styles.totals}><div className={styles.grandTotal}><dt>Quotation total</dt><dd>{money(draft.totalCentavos)}</dd></div></dl>
+      {canSave && draft.client.id && <div className={`actions ${styles.printButton}`}>
+        {savedDraft===draft ? <p role="status">Quotation saved to the client record.</p> : <button type="button" className="primary" disabled={saving}
+          onClick={()=>void saveDraft(draft)}>{saving?'Saving…':'Save to client record'}</button>}
+        {saveError?.draft===draft && <p className="error" role="alert">{saveError.message}</p>}
+      </div>}
     </section> : <section className={`panel ${styles.panel} ${styles.summary}`} aria-labelledby="quote-summary">
       <h2 id="quote-summary">Cost summary</h2>
       <dl className={styles.totals}>

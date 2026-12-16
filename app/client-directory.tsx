@@ -4,9 +4,11 @@ import {useEffect,useId,useState} from 'react';
 import {ArrowUpRight,CalendarDays,Check,ChevronDown,ChevronUp,Clock3,MapPin,UserRound} from 'lucide-react';
 import type {CalendarPopup} from '../lib/calendar-model';
 import {appointmentTime,isUpcoming,nextVisit,progressSteps,type DirectoryCard,type DirectoryVisit,type Milestone} from '../lib/client-directory';
-import {stages,type Client} from '../lib/model';
+import {projectStage,type Client,type ProjectStage} from '../lib/model';
+import type {NetMeteringApplication} from '../lib/net-metering';
+import type {ProjectWorkflowAction} from '../lib/validation';
 import {CalendarEventAttachments,CalendarEventInformation,CalendarEventSummary} from './calendar-event-dialog';
-import {api,Field,RecordForm,write} from './forms';
+import {api,Field,RecordForm} from './forms';
 import {cityOf,dateLabel,Empty,Section,Stage,timeLabel} from './workspace-ui';
 
 const momentDate=new Intl.DateTimeFormat('en-PH',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Manila'});
@@ -106,12 +108,21 @@ export function ClientTeamupDetails({visits,open}:{visits:DirectoryVisit[];open:
   </Section>;
 }
 
-export function ClientProgress({isb,stage,visits,client,canEdit,onSave}:{
+const projectActions:Partial<Record<ProjectStage,string>>={
+  Inquiry:'Start site assessment','Site Assessment':'Start quotation and follow-up','Quotation and Follow-up':'Move to contract signing',
+  'Contract Signing':'Start installation',Installation:'Record installation complete','System Turnover':'Record system turnover'
+};
+
+export function ClientProgress({isb,stage,visits,client,canEdit,onSave,openNetMetering,openQuotation}:{
   isb:string;stage:DirectoryCard['stage'];visits:DirectoryVisit[];client?:Client;canEdit:boolean;onSave:()=>Promise<void>;
+  openNetMetering?:()=>void;openQuotation?:()=>void;
 }) {
   const [milestones,setMilestones]=useState<Milestone[]>();
   const [error,setError]=useState('');
-  const [editing,setEditing]=useState(false);
+  const [action,setAction]=useState<ProjectWorkflowAction['op']>();
+  const [application,setApplication]=useState<NetMeteringApplication>();
+  const clientId=client?.id;
+  const requested=client?.net_metering_requested;
   useEffect(()=>{
     let active=true;
     let generation=0;
@@ -122,27 +133,66 @@ export function ClientProgress({isb,stage,visits,client,canEdit,onSave}:{
         const latest=await api<Milestone[]>('clients/progress?isb='+encodeURIComponent(isb));
         if (active && request===generation) {setMilestones(latest);setError('');}
       } catch (issue) {if (active && request===generation) {setMilestones(undefined);setError((issue as Error).message);}}
+      if (requested && clientId) {
+        try {
+          const [latest]=await api<NetMeteringApplication[]>('net-metering?client_id='+encodeURIComponent(clientId));
+          if (active && request===generation) setApplication(latest);
+        } catch {if (active && request===generation) setApplication(undefined);}
+      }
     }
     void load();
     window.addEventListener('focus',load);
     const timer=window.setInterval(load,15000);
     return ()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',load);};
-  },[isb,stage]);
+  },[isb,stage,clientId,requested]);
   const upcoming=visits.filter(visit=>isUpcoming(visit));
+  const current=stage===null?null:projectStage(stage);
+  const signing=current==='Contract Signing';
+  const mayAdvance=canEdit || current==='Installation' || current==='System Turnover';
+  const advanceLabel=current && projectActions[current];
+  const mayClose=canEdit && requested==null && current!==null &&
+    ['Inquiry','Site Assessment','Quotation and Follow-up','Contract Signing'].includes(current);
+  const outstanding=application?.requirements.filter(item=>item.phase<=application.phase && item.status!=='Received').length ?? 0;
+  const noReminder=application && !application.reminders.some(item=>item.phase===application.phase);
+  const mayChangeChoice=requested!==true || (application?.phase===1 && application.status==='To prepare' &&
+    !application.requirements.length && !application.reminders.length);
   return <div className="progress-layout">
-    <Section title="Progress" action={canEdit && client && <button className="compact" aria-expanded={editing} onClick={()=>setEditing(!editing)}>{editing?'Cancel':'Update stage'}</button>}>
-      {editing && client && <RecordForm label="Save stage" submit={async values=>{
-        await write({op:'client_stage',id:client.id,stage:values.get('stage'),note:values.get('note')});
-        setEditing(false);
-        await onSave();
-      }}>
-        <Field title="Stage" wide><select name="stage" defaultValue={stage ?? ''} required>{stages.map(step=><option key={step}>{step}</option>)}</select></Field>
-        <Field title="Milestone note (optional)" wide><textarea name="note" maxLength={500} rows={2}/></Field>
-      </RecordForm>}
-      <ol className="progress-steps">{progressSteps(stage,milestones ?? []).map(({label,state,milestone})=>
+    <Section title="Project progress">
+      {client && <div className="project-actions">
+        {signing || requested!=null ? <p><strong>Net metering</strong> · {requested==null?'Decision needed':requested?'Requested':'Standard project'}</p> : null}
+        {current==='Net Metering' && application && <p>{application.utility_activated_at?'Utility activation confirmed. Final Net Metering Turnover is next.':'Track permits, the utility application, and activation on the Net Metering board.'}</p>}
+        {requested && openNetMetering && <button type="button" className="text-link" onClick={openNetMetering}>Open Net Metering card <ArrowUpRight size={15} aria-hidden="true"/></button>}
+        {canEdit && current==='Quotation and Follow-up' && openQuotation && <button type="button" className="text-link" onClick={openQuotation}>Open quotations <ArrowUpRight size={15} aria-hidden="true"/></button>}
+        {action ? <RecordForm key={action} label={action==='choice'?'Save choice':action==='close_lost'?'Confirm closed lost':advanceLabel || 'Save'} submit={async values=>{
+          const client_id=client.id;
+          const update:ProjectWorkflowAction=action==='choice'
+            ? {op:action,client_id,requested:values.get('requested')==='yes'}
+            : {op:action,client_id,expected_stage:client.stage,note:String(values.get('note') ?? '')};
+          await api('project-workflow',update);
+          setAction(undefined);
+          await onSave();
+        }}>
+          {action==='choice' ? <Field title="Does the client want net metering?" wide><select name="requested" required defaultValue={requested==null?'':requested?'yes':'no'}>
+            <option value="">Select an answer</option><option value="yes">Yes</option><option value="no">No</option>
+          </select></Field> : <>
+            {action==='advance' && application && (outstanding>0 || noReminder) && <p className="notice wide">
+              {outstanding>0 && `${outstanding} outstanding ${outstanding===1?'requirement will':'requirements will'} carry over. `}
+              {noReminder && 'This phase has no assigned reminder.'}
+            </p>}
+            <Field title="Milestone note (optional)" wide><textarea name="note" maxLength={500} rows={2}/></Field>
+          </>}
+          <button className="text-link wide" type="button" onClick={()=>setAction(undefined)}>Cancel</button>
+        </RecordForm> : <div className="actions">
+          {canEdit && signing && mayChangeChoice && <button type="button" className={requested==null?'primary':''} onClick={()=>setAction('choice')}>
+            {requested==null?'Record net metering choice':'Change net metering choice'}</button>}
+          {mayAdvance && advanceLabel && (!signing || requested!=null) && <button type="button" className="primary" onClick={()=>setAction('advance')}>{advanceLabel}</button>}
+          {mayClose && <button type="button" className="text-link" onClick={()=>setAction('close_lost')}>Close as lost</button>}
+        </div>}
+      </div>}
+      <ol className="progress-steps">{progressSteps(stage,milestones ?? [],requested).map(({label,state,milestone})=>
         <li key={label} className={'progress-step '+state} aria-current={state==='current'?'step':undefined}>
           <span className="progress-dot" aria-hidden>{state==='complete'?<Check size={15}/>:state==='current' && <span/>}</span>
-          <div><strong>{label}</strong><small>{state==='complete'?'Completed':state==='current'?(label.startsWith('Closed')?'Outcome':'Current stage'):state==='skipped'?(milestones?'Skipped':'Optional'):'Upcoming'}</small>
+          <div><strong>{label}</strong><small>{state==='complete'?'Completed':state==='current'?(label==='Closed Lost' || label==='Project Complete'?'Outcome':'Current stage'):state==='skipped'?'Not reached':'Upcoming'}</small>
             {milestone && <p className="record-meta">Entered <time dateTime={milestone.date}>{showDate(milestone.date)}</time>{milestone.employee?' · '+milestone.employee:''}{milestone.note?' · '+milestone.note:''}</p>}
           </div>
         </li>)}</ol>

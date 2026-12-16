@@ -139,7 +139,10 @@ small{font-size:12px}
 .stage{white-space:nowrap;background:#e6eff9;color:#27527e}
 .stage i{width:6px;height:6px;border-radius:50%;background:currentColor}
 .stage.s1{background:#e4f2f4;color:#24606d}.stage.s2{background:#eeeafa;color:#584589}.stage.s3{background:#fff2d8;color:#755218}
-.stage.s4{background:#e8eff7;color:#3c587a}.stage.s5{background:#e3f3e8;color:#255939}.stage.s6{background:#fae8e7;color:#863c36}
+.stage.s4{background:#e8eff7;color:#3c587a}.stage.s5,.stage.s6{background:#e4f2f4;color:#24606d}
+.stage.s7{background:#e3f3e8;color:#255939}.stage.s8{background:#fae8e7;color:#863c36}
+.project-actions{display:grid;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line)}
+.project-actions:has(>.actions:empty):not(:has(>p,>button)){display:none}
 .directory-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;list-style:none;padding:0}
 .directory-card{display:flex;flex-direction:column;gap:12px;position:relative;min-width:0;padding:17px;background:#fff;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
 .directory-card:hover,.directory-card:focus-within{border-color:#9cb8d2;box-shadow:0 3px 12px #10283b0d}

@@ -51,11 +51,16 @@ export async function demoDatabase() {
       ['public.residential_installation_reminder_candidates()','supabase/migrations/202612150021_residential_installation_reminders.sql'],
       ['public.claim_calendar_create(uuid)','supabase/migrations/202612150022_immediate_calendar_create.sql'],
       ['public.set_residential_incharge_title_policy()','supabase/migrations/202612150023_residential_incharge_titles.sql'],
+      ['public.net_metering_board(uuid)','supabase/migrations/202612160024_net_metering.sql'],
+      ['enum:Project Complete','supabase/migrations/202612160025_project_stages.sql'],
+      ['public.project_workflow(text,jsonb)','supabase/migrations/202612160026_project_workflow.sql'],
       ['public.seed_demo_calendars()','demo/calendars.sql'],
     ];
     for(const [signature,file] of upgrades) {
       const lookup=signature.includes('(')?'to_regprocedure':'to_regclass';
-      const upgrade=await db.query<{installed:boolean}>(`select ${lookup}($1) is not null as installed`,[signature]);
+      const upgrade=signature.startsWith('enum:')
+        ? await db.query<{installed:boolean}>("select exists(select 1 from pg_enum where enumtypid='public.lead_stage'::regtype and enumlabel=$1) as installed",[signature.slice(5)])
+        : await db.query<{installed:boolean}>(`select ${lookup}($1) is not null as installed`,[signature]);
       if(!upgrade.rows[0].installed) await db.transaction(async tx=>tx.exec(await readFile(/*turbopackIgnore: true*/ file,'utf8')));
     }
     return db;
@@ -123,6 +128,8 @@ export type EmployeeSession = Awaited<ReturnType<typeof employeeSession>>;
 type RpcArgs = Record<string,unknown>;
 const bindings:Record<string,string[]> = {
   crm_snapshot:[],client_directory:[],client_progress:['target_isb'],set_client_progress:['target','stage','note'],
+  net_metering_board:['target'],net_metering_write:['op','input'],
+  project_workflow:['op','input'],
   crm_write:['op','p'],finalize_file:['target','employee'], claim_job:['job_kind'],
   finish_job:['job_id','token','kind_filter','outcome'], queue_teamup_delivery:['calendar_id','delivery_id','event_ids','removed_ids'],archive_object:['job_id','token'],
   approve_employee:['target','employee_email','employee_name','employee_role','actor'],recover_uploads:[],
@@ -154,6 +161,12 @@ export async function rpc<T>(name:keyof typeof bindings,args:RpcArgs = {},sessio
     return result.data as T;
   } catch (error) {
     const issue = error as {code?:string;message?:string};
+    if (name==='project_workflow' && ['PGRST202','42883'].includes(issue.code ?? '')) {
+      throw new HttpError(503,'Project progress needs the latest CRM database migrations.');
+    }
+    if (name.startsWith('net_metering_') && ['PGRST202','42883'].includes(issue.code ?? '')) {
+      throw new HttpError(503,'Net metering needs database migration 202612160024_net_metering.sql.');
+    }
     if (name==='residential_installation_reminder_candidates' && ['PGRST202','42883'].includes(issue.code ?? '')) {
       throw new HttpError(503,'Installation reminders need the latest CRM database migration.');
     }

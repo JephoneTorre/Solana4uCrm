@@ -131,6 +131,7 @@ test('Clients keeps ISB search and filters when returning from the progress trac
   const cards=page.getByRole('list',{name:'Client records'});
   await expect(cards.getByRole('button',{name:'Elena Ramos',exact:true})).toBeVisible();
   await expect(cards.getByRole('button',{name:'Cecilia Tan',exact:true})).toBeVisible();
+  const unfilteredCount=await cards.getByRole('listitem').count();
   const columns=()=>cards.evaluate(node=>getComputedStyle(node).gridTemplateColumns.split(' ').length);
   expect(await columns()).toBe(info.project.name==='phone'?1:3);
   if(info.project.name==='desktop') {
@@ -141,23 +142,23 @@ test('Clients keeps ISB search and filters when returning from the progress trac
   const stage=page.getByRole('combobox',{name:'Stage',exact:true});
   await expect(stage).toHaveValue('all');
   await stage.selectOption('active');
-  await expect(cards.getByRole('button',{name:'Cecilia Tan',exact:true})).toHaveCount(0);
-  await stage.selectOption('Closed Won');
+  await expect(cards.getByRole('button',{name:'Cecilia Tan',exact:true})).toBeVisible();
+  await stage.selectOption('Contract Signing');
   const search=page.getByRole('searchbox',{name:'Search clients by ISB ID, name or location'});
   await search.fill('isb-1021');
   await expect(cards.getByRole('listitem')).toHaveCount(1);
   await cards.getByRole('button',{name:'Cecilia Tan',exact:true}).click();
   await expect(page.getByRole('navigation',{name:'Client sections'}).getByRole('button',{name:'Progress'})).toHaveAttribute('aria-current','page');
-  await expect(page.locator('[aria-current="step"]')).toContainText('Closed Won');
-  await expect(page.locator('.progress-step.skipped')).toContainText('Follow-up Visit');
+  await expect(page.locator('[aria-current="step"]')).toContainText('Contract Signing');
+  await expect(page.getByRole('button',{name:'Record net metering choice'})).toBeVisible();
   await page.getByRole('button',{name:'Back to Clients'}).click();
   await expect(search).toHaveValue('isb-1021');
-  await expect(stage).toHaveValue('Closed Won');
+  await expect(stage).toHaveValue('Contract Signing');
   await expect(cards.getByRole('listitem')).toHaveCount(1);
   await page.getByRole('button',{name:'Clear filters',exact:true}).click();
   await expect(search).toHaveValue('');
   await expect(stage).toHaveValue('all');
-  await expect(cards.getByRole('listitem')).toHaveCount(6);
+  await expect(cards.getByRole('listitem')).toHaveCount(unfilteredCount);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
 
@@ -170,7 +171,7 @@ test('view-only staff can read the progress of an assigned client',async ({page}
   await cards.getByRole('button',{name:'Guevarra Residence',exact:true}).click();
   await expect(page.getByRole('link',{name:'Call client',exact:true})).toHaveAttribute('href','tel:09170001039');
   await expect(page.locator('[aria-current="step"]')).toContainText('Site Assessment');
-  await expect(page.getByRole('button',{name:'Update stage'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Start quotation and follow-up'})).toHaveCount(0);
 });
 
 test('the browser call button requests a call by client ID and shows a setup failure in the CRM',async ({page},info)=>{
@@ -659,12 +660,9 @@ test('staff can review intake with an attachment, assign work, book a visit and 
   await navigate('Pipeline');
   await expect(page.getByRole('button',{name:phone?'List':'Board',exact:true})).toHaveAttribute('aria-pressed','true');
   if(!phone) {
-    const move=page.getByRole('combobox',{name:'Move Elena Ramos to stage'});
-    await move.focus();
-    await move.press('ArrowDown');
-    await expect(page.getByRole('status').getByText('Stage updated.')).toBeVisible();
-    await move.selectOption('Inquiry');
-    await expect(move).toHaveValue('Inquiry');
+    await page.getByRole('region',{name:'Inquiry',exact:true}).getByRole('button',{name:'Elena Ramos',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Project progress'})).toBeVisible();
+    await page.getByRole('button',{name:'Back to Pipeline'}).click();
   }
   await page.getByRole('button',{name:'List',exact:true}).click();
   await page.getByRole('combobox',{name:'Stage',exact:true}).selectOption('Inquiry');

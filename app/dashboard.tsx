@@ -1,21 +1,22 @@
 'use client';
 import {useCallback,useEffect,useState} from 'react';
-import {ArrowLeft,ArrowRight,CalendarDays,Camera,ChevronDown,ClipboardList,Columns3,FileText,FolderOpen,Inbox,LayoutDashboard,List,LogOut,MapPin,Menu,PanelLeftClose,PanelLeftOpen,Phone,Plus,RefreshCw,Search,Settings,Users} from 'lucide-react';
-import {clientBrowserPhone,clientCallHref,demoPassword,manilaDay,stages,type Calendar,type Client,type Employee,type Inquiry,type Proposal,type Snapshot,type Task,type Visit} from '../lib/model';
+import {ArrowLeft,ArrowRight,CalendarDays,Camera,ChevronDown,ClipboardList,Columns3,FileText,FolderOpen,Inbox,LayoutDashboard,List,LogOut,MapPin,Menu,PanelLeftClose,PanelLeftOpen,Phone,Plus,RefreshCw,Search,Settings,Users,Zap} from 'lucide-react';
+import {clientBrowserPhone,clientCallHref,demoPassword,manilaDay,projectStage,projectStages,type Calendar,type Client,type Employee,type Inquiry,type Proposal,type Snapshot,type Task,type Visit} from '../lib/model';
 import {api,write,Field,RecordForm,ClientForm,EmployeeForm,FileForm,IntakeForm,ProposalForm,TaskForm,VisitForm} from './forms';
 import {CalendarSetup,CalendarWorkspace} from './calendar-workspace';
 import {ActivityRows,Brand,ClientList,Dialog,Empty,FileRows,MonthCalendar,Section,Stage,TaskRows,VisitRows,cityOf,dateLabel,dayOf,dueOf} from './workspace-ui';
 import {ClientProgress,ClientTeamupDetails,DirectoryCards,DirectoryVisits,nextAction} from './client-directory';
-import {filterCards,searchText,type Directory} from '../lib/client-directory';
+import {filterCards,isClosed,searchText,type Directory} from '../lib/client-directory';
 import {ClientAssessments} from './client-assessments';
 import {ClientDriveStatus} from './client-drive-status';
 import {BrowserCall} from './browser-call';
 import {InstallationReminders} from './installation-reminders';
 import {QuotationWorkspace} from './quotation-workspace';
+import {NetMeteringWorkspace} from './net-metering-workspace';
 import {isBoolean,useWorkspacePreference} from './workspace-preferences';
 
 type Session = {employee:Employee;demo:boolean;calendars:Calendar[];teamupUrl:string|null;teamupCalendar:string|null;legacyCalendarManaged:boolean;browserVoiceEnabled:boolean;data:Snapshot};
-const navigation = {Dashboard:LayoutDashboard,Pipeline:Columns3,'Inbox Review':Inbox,Clients:Users,Quotations:FileText,'My Tasks':ClipboardList,Visits:MapPin,Calendars:CalendarDays,Settings};
+const navigation = {Dashboard:LayoutDashboard,Pipeline:Columns3,'Inbox Review':Inbox,Clients:Users,Quotations:FileText,'Net Metering':Zap,'My Tasks':ClipboardList,Visits:MapPin,Calendars:CalendarDays,Settings};
 type Screen = keyof typeof navigation;
 type ClientTab = 'Overview'|'Progress'|'Tasks'|'Visits'|'Assessments'|'Files'|'Activity';
 type Editor = {kind:'intake';review?:Inquiry}|{kind:'client'|'file';client:Client}|{kind:'pick-task'|'employee'}|{kind:'pick-visit';day?:string}|
@@ -45,6 +46,8 @@ function Login({demo,onLogin}:{demo:boolean;onLogin:()=>Promise<void>}) {
 export default function Workspace({demo}:{demo:boolean}) {
   const [session,setSession]=useState<Session|null>();
   const [screen,setScreen]=useState<Screen>('Dashboard');
+  const [netMeteringClient,setNetMeteringClient]=useState<string>();
+  const [quotationClient,setQuotationClient]=useState<string>();
   const [sharedEvent,setSharedEvent]=useState<string>();
   const [clientId,setClientId]=useState<string>();
   const [tab,setTab]=useState<ClientTab>('Overview');
@@ -131,7 +134,7 @@ export default function Workspace({demo}:{demo:boolean}) {
   function clearDirectoryFilters() {
     setQuery('');setDirectoryStage('all');setDirectoryCalendar('');setDirectoryOwner('');
   }
-  function navigate(next:Screen) {setScreen(next);closeClient();setNavOpen(false);window.scrollTo(0,0);}
+  function navigate(next:Screen) {setScreen(next);setNetMeteringClient(undefined);setQuotationClient(undefined);closeClient();setNavOpen(false);window.scrollTo(0,0);}
   function open(id:string,next:ClientTab='Overview') {setSelectedIsb(undefined);setClientId(id);setTab(next);setNavOpen(false);window.scrollTo(0,0);}
   function openTeamupEvent(id:string) {setSharedEvent(id);navigate('Calendars');}
   async function done(message='Changes saved.') {setEditor(undefined);setNotice({message});await refresh();}
@@ -168,9 +171,9 @@ export default function Workspace({demo}:{demo:boolean}) {
   const overdue=myTasks.filter(task=>!!dueOf(task) && dueOf(task)!<today);
   const dueToday=myTasks.filter(task=>dueOf(task)===today);
   const todayVisits=data.visits.filter(visit=>visit.status==='Scheduled' && dayOf(visit.starts_at)===today);
-  const activeLeads=data.clients.filter(card=>!card.stage.startsWith('Closed'));
+  const activeProjects=data.clients.filter(card=>!isClosed(card.stage));
   const searchResults=data.clients.filter(card=>[card.name,card.isb,card.address].some(value=>searchText(value).includes(searchText(query))));
-  const filtered=searchResults.filter(card=>(!stage || card.stage===stage) && (!owner || card.owner===owner));
+  const filtered=searchResults.filter(card=>(!stage || projectStage(card.stage)===stage) && (!owner || card.owner===owner));
   const directoryResults=filterCards(directory?.cards ?? [],query,directoryStage,directoryCalendar,directoryOwner);
   const directoryFiltered=Boolean(query.trim() || directoryStage!=='all' || directoryCalendar || directoryOwner);
   const agenda=data.visits.filter(visit=>(!day || dayOf(visit.starts_at)===day) && (!engineer || visit.engineer===engineer));
@@ -199,11 +202,11 @@ export default function Workspace({demo}:{demo:boolean}) {
     retry={id=>void act({op:'retry_visit',id},'Teamup retry requested.',id)}
     teamupUrl={teamupUrl} teamupCalendar={teamupCalendar} isEngineer={isEngineer} canManage={canManageLegacy} demo={demo} busy={busy}/>;
   const filterControls=<div className="filters">
-    <Field title="Stage"><select value={stage} onChange={event=>setStage(event.target.value)}><option value="">All stages</option>{stages.map(item=><option key={item}>{item}</option>)}</select></Field>
+    <Field title="Stage"><select value={stage} onChange={event=>setStage(event.target.value)}><option value="">All stages</option>{projectStages.map(item=><option key={item}>{item}</option>)}</select></Field>
     <Field title="Assigned to"><select value={owner} onChange={event=>setOwner(event.target.value)}><option value="">Everyone</option>{data.employees.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
   </div>;
   const stats=[
-    {label:'Active leads',total:activeLeads.length,target:'Pipeline',icon:Columns3},
+    {label:'Active projects',total:activeProjects.length,target:'Pipeline',icon:Columns3},
     {label:'Visits today',total:todayVisits.length,target:'Visits',icon:CalendarDays},
     {label:'My overdue tasks',total:overdue.length,target:'My Tasks',icon:ClipboardList},
     ...(!isEngineer?[{label:'Awaiting review',total:pending.length,target:'Inbox Review',icon:Inbox} as const]:[])
@@ -274,13 +277,18 @@ export default function Workspace({demo}:{demo:boolean}) {
             visits={currentVisits.filter(visit=>!legacyVisitIds.has(visit.id))} open={openTeamupEvent}/>
           <nav className="client-tabs" aria-label="Client sections">{clientTabs.map(item=><button key={item} aria-current={tab===item?'page':undefined} onClick={()=>setTab(item)}>{item}</button>)}</nav>
           {tab==='Assessments' && <ClientAssessments key={current.id} clientId={current.id} admin={employee.role==='Admin'}/>}
-          {tab==='Progress' && <ClientProgress key={current.id} isb={current.isb} stage={current.stage} visits={currentVisits} client={current} canEdit={!isEngineer} onSave={()=>done('Stage updated.')}/>}
+          {tab==='Progress' && <ClientProgress key={current.id+':'+current.stage} isb={current.isb} stage={current.stage} visits={currentVisits}
+            client={current} canEdit={!isEngineer} onSave={()=>done('Project progress saved.')} openNetMetering={()=>{
+              navigate('Net Metering');setNetMeteringClient(current.id);
+            }} openQuotation={()=>{navigate('Quotations');setQuotationClient(current.id);}}/>}
           {tab==='Overview' && <div className="two-columns">
             <Section title="Contact and site"><dl className="details-list"><dt>Contact</dt><dd>{current.contact || '—'}</dd><dt>Site address</dt><dd>{current.address || '—'}</dd>
               <dt>Product interest</dt><dd>{current.interest || '—'}</dd><dt>Next action</dt><dd>{current.next_action || '—'}</dd></dl></Section>
             <Section title="Recent activity" action={<button className="text-link" onClick={()=>setTab('Activity')}>View activity <ArrowRight size={15}/></button>}>
               <ActivityRows items={data.activity.filter(item=>item.client_id===current.id).slice(0,4)} client={byClient} employees={data.employees}/></Section>
-            <Section title="Proposals" action={!isEngineer && <button className="compact" onClick={()=>setEditor({kind:'proposal',client:current})}><Plus size={15}/>Add proposal</button>}>
+            <Section title="Quotations and proposals" action={!isEngineer && <button className="compact" onClick={()=>{
+              navigate('Quotations');setQuotationClient(current.id);
+            }}><Plus size={15}/>Create quotation</button>}>
               {data.proposals.some(item=>item.client_id===current.id)?<ul className="record-list">{data.proposals.filter(item=>item.client_id===current.id).map(item=><li className="record" key={item.id}>
                 <div className="grow"><strong>{item.title}</strong><p className="record-meta">{item.status}{item.amount!==null?' · '+currency.format(item.amount):''}</p>{item.notes && <p>{item.notes}</p>}</div>
                 {!isEngineer && <button className="text-link" onClick={()=>setEditor({kind:'proposal',client:current,proposal:item})}>Edit</button>}
@@ -325,9 +333,10 @@ export default function Workspace({demo}:{demo:boolean}) {
           {tab==='Files' && <Section title="Client files"><FileRows files={data.files.filter(file=>!file.client_id && file.calendar_event_id && imported.visits.some(visit=>visit.id===file.calendar_event_id))} person={person}/></Section>}
         </>:<>
           <header className="page-head"><div><h1>{screen}</h1><p>{
-            screen==='Dashboard'?dateLabel(today)+' · Philippine time':screen==='Pipeline'?'Track leads from inquiry to close.':
+            screen==='Dashboard'?dateLabel(today)+' · Philippine time':screen==='Pipeline'?'Track client projects from inquiry to final turnover.':
             screen==='Inbox Review'?'Review inquiries and match them to client records.':screen==='Clients'?'Browse the ISB client inventory.':
             screen==='Quotations'?'Calculate package costs and generate a quotation draft.':
+            screen==='Net Metering'?'Track applications, collect client paperwork, and coordinate team handoffs.':
             screen==='My Tasks'?'Work assigned to '+employee.name+'.':screen==='Visits'?'Visit agenda · Philippine time':
             screen==='Calendars'?'Teamup calendars · Philippine time':'Manage employee access and integration jobs.'
           }</p></div>{screen==='My Tasks' && !isEngineer && <button className="primary" onClick={()=>setEditor({kind:'pick-task'})}><Plus size={16}/>Assign task</button>}
@@ -335,7 +344,12 @@ export default function Workspace({demo}:{demo:boolean}) {
             {screen==='Calendars' && <button onClick={()=>isAdmin?navigate('Settings'):setCalendarAccessOpen(true)}>
               <Settings size={16}/>Teamup connections
             </button>}</header>
-          {screen==='Quotations' && <QuotationWorkspace clients={directory?.cards} directoryError={directoryError}/>}
+          {screen==='Quotations' && <QuotationWorkspace key={quotationClient ?? 'quotes'} clients={directory?.cards} directoryError={directoryError}
+            initialClient={quotationClient ? byClient(quotationClient) : undefined} canSave={!isEngineer} onSave={refresh}/>}
+          {screen==='Net Metering' && <NetMeteringWorkspace key={netMeteringClient ?? 'board'} clients={data.clients} employees={data.employees}
+            files={data.files} canAssign={!isEngineer} initialClient={netMeteringClient} openClient={id=>{
+              setNetMeteringClient(undefined);open(id,'Progress');
+            }} onWorkspaceChange={refresh}/>}
           {screen==='Dashboard' && <>
             <section aria-labelledby="next-actions"><div className="section-title"><h2 id="next-actions">Next actions</h2></div>
               <div className="two-columns">
@@ -359,22 +373,20 @@ export default function Workspace({demo}:{demo:boolean}) {
               <button aria-pressed={view==='Board'} onClick={()=>setView('Board')}><Columns3 size={16}/>Board</button>
               <button aria-pressed={view==='List'} onClick={()=>setView('List')}><List size={16}/>List</button>
             </div></div>
-            {view==='Board'?<div className="pipeline-board" aria-label="Sales pipeline" tabIndex={0}>{stages.filter(item=>!stage || stage===item).map(item=>{
-              const cards=filtered.filter(card=>card.stage===item);
+            {view==='Board'?<div className="pipeline-board" aria-label="Project pipeline" tabIndex={0}>{projectStages.filter(item=>!stage || stage===item).map(item=>{
+              const cards=filtered.filter(card=>projectStage(card.stage)===item);
               return <section className="pipeline-column" aria-label={item} key={item}><header><Stage stage={item}/><span>{cards.length}</span></header>
                 {cards.map(card=><article className="lead-card" key={card.id}><small className="isb">{card.isb}</small>
-                  <button className="record-title" onClick={()=>open(card.id)}>{card.name}</button>
+                  <button className="record-title" onClick={()=>open(card.id,'Progress')}>{card.name}</button>
                   <p className="record-meta">{cityOf(card.address)}</p><p className="record-meta">{person(card.owner)}</p><p className="lead-next">{card.next_action || 'No next action set'}</p>
-                  {!isEngineer && <Field title="Move to stage"><select value={card.stage} disabled={busy===card.id}
-                    aria-label={'Move '+card.name+' to stage'} onChange={event=>void act({op:'client_stage',id:card.id,stage:event.target.value},'Stage updated.',card.id)}>{stages.map(option=><option key={option}>{option}</option>)}</select></Field>}
-                </article>)}{!cards.length && <p className="column-empty">No leads</p>}</section>;
-            })}</div>:<Section title="Pipeline list"><ClientList clients={filtered} open={open} person={person}/></Section>}
+                </article>)}{!cards.length && <p className="column-empty">No projects</p>}</section>;
+            })}</div>:<Section title="Pipeline list"><ClientList clients={filtered} open={id=>open(id,'Progress')} person={person}/></Section>}
           </>}
           {screen==='Clients' && <>
             <div className="filter-bar directory-filters"><div className="filters">
               <Field title="Stage"><select value={directoryStage} onChange={event=>setDirectoryStage(event.target.value)}>
                 <option value="all">All stages</option><option value="active">Active</option>
-                {stages.map(item=><option key={item}>{item}</option>)}
+                {projectStages.map(item=><option key={item}>{item}</option>)}
               </select></Field>
               <Field title="Calendar"><select value={directoryCalendar} onChange={event=>setDirectoryCalendar(event.target.value)}>
                 <option value="">All calendars</option>{directory?.calendars.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}

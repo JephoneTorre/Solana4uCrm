@@ -1,4 +1,12 @@
-export const stages = ['Inquiry','Site Assessment','Proposal','Follow-up','Follow-up Visit','Closed Won','Closed Lost'] as const;
+export const stages = ['Inquiry','Site Assessment','Proposal','Follow-up','Follow-up Visit','Closed Won','Closed Lost',
+  'Contract Signing','Installation','System Turnover','Net Metering','Project Complete'] as const;
+export const projectStages = ['Inquiry','Site Assessment','Quotation and Follow-up','Contract Signing','Installation',
+  'System Turnover','Net Metering','Project Complete','Closed Lost'] as const;
+export type ProjectStage = typeof projectStages[number];
+export function projectStage(stage:typeof stages[number]):ProjectStage {
+  if (stage==='Proposal' || stage==='Follow-up' || stage==='Follow-up Visit') return 'Quotation and Follow-up';
+  return stage==='Closed Won' ? 'Contract Signing' : stage;
+}
 export const roles = ['Admin','Sales/Intake','Dispatch','Engineer'] as const;
 export const demoPassword = 'Solana4U-Demo!';
 export const taskStatuses = ['To Do','In Progress','Pending','Done'] as const;
@@ -11,7 +19,8 @@ export const demoMessage = 'Name: Elena Ramos\nContact: 0917 000 1042\nAddress: 
 export type Role = typeof roles[number];
 export type Employee = {id:string; email:string; name:string; role:Role; active:boolean};
 export type Calendar = {id:number;label:string};
-export type Client = {id:string; isb:string; name:string; contact:string; address:string; interest:string; stage:typeof stages[number]; owner:string|null; next_action:string; archive_folder:string|null};
+export type Client = {id:string; isb:string; name:string; contact:string; address:string; interest:string; stage:typeof stages[number];
+  net_metering_requested?:boolean|null; owner:string|null; next_action:string; archive_folder:string|null};
 export type Draft = Record<keyof typeof draftFields,string> & {uncertain:string[]};
 export type Inquiry = {id:string; client_id:string|null; source:typeof sources[number]; raw_text:string; draft:Draft; created_at:string};
 export type Task = {id:string; client_id:string; title:string; assignee:string; status:typeof taskStatuses[number]; due_date:string|null; pending_reason:string|null; next_check:string|null};
