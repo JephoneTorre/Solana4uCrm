@@ -83,7 +83,7 @@ export function VisitRows({visits,client,person,open,upload,reschedule,cancel,re
         </div>
       </div><div className="record-actions"><span className={'badge '+(visit.sync_status==='Error'?'negative':visit.sync_status==='Queued'?'warning':visit.status!=='Scheduled'?'neutral':'positive')}>{status}</span>
         {canManage && card && editable && <>
-          <button className="compact" onClick={()=>reschedule(card,visit)}>Edit visit</button>
+          {visit.calendar_ids.length>0 && <button className="compact" onClick={()=>reschedule(card,visit)}>Edit visit</button>}
           <button className="text-link" onClick={()=>cancel(card,visit)}>Cancel visit</button>
         </>}
         {canManage && visit.sync_status==='Error' && (conflict ?

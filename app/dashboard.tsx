@@ -5,9 +5,9 @@ import {clientBrowserPhone,clientCallHref,demoPassword,manilaDay,projectStage,pr
 import {api,write,Field,RecordForm,ClientForm,EmployeeForm,FileForm,IntakeForm,ProposalForm,TaskForm,VisitForm} from './forms';
 import {CalendarSetup,CalendarWorkspace} from './calendar-workspace';
 import {ActivityRows,Brand,ClientList,Dialog,Empty,FileRows,MonthCalendar,Section,Stage,TaskRows,VisitRows,cityOf,dateLabel,dayOf,dueOf} from './workspace-ui';
-import {ClientProgress,ClientTeamupDetails,DirectoryCards,DirectoryVisits,nextAction} from './client-directory';
+import {ClientProgress,ClientTeamupDetails,DirectoryCards,DirectoryVisits,clientColorStyle,nextAction} from './client-directory';
 import {filterCards,isClosed,searchText,type Directory} from '../lib/client-directory';
-import {ClientAssessments} from './client-assessments';
+import {ClientAssessmentFiles,ClientAssessments} from './client-assessments';
 import {ClientDriveStatus} from './client-drive-status';
 import {BrowserCall} from './browser-call';
 import {InstallationReminders} from './installation-reminders';
@@ -160,6 +160,7 @@ export default function Workspace({demo}:{demo:boolean}) {
   const byClient=(id:string)=>data.clients.find(card=>card.id===id);
   const selectedCard=selectedIsb ? directory?.cards.find(card=>card.isb.toLowerCase()===selectedIsb) : undefined;
   const current=clientId?byClient(clientId):selectedCard?.id?byClient(selectedCard.id):undefined;
+  const currentFiles=data.files.filter(file=>file.client_id===current?.id);
   const callHref=current && clientCallHref(current.contact);
   const browserPhone=session.browserVoiceEnabled && current && clientBrowserPhone(current.contact);
   const imported=selectedCard && !selectedCard.id ? selectedCard : undefined;
@@ -258,7 +259,7 @@ export default function Workspace({demo}:{demo:boolean}) {
         {current ? <>
           <div className="page-head"><div>
             <button className="text-link back-link" onClick={closeClient}><ArrowLeft size={15}/>Back to {screen}</button>
-            <div className="client-heading"><h1>{current.name}</h1><span className="isb id-chip">{current.isb}</span></div>
+            <div className="client-heading"><h1>{current.name}</h1><span className="isb id-chip client-id-chip" style={clientColorStyle(current.isb)}>{current.isb}</span></div>
             <p>{current.address || 'Site address pending'}</p></div>
             {!isEngineer && <button onClick={()=>setEditor({kind:'client',client:current})}>Edit client</button>}
           </div>
@@ -278,7 +279,9 @@ export default function Workspace({demo}:{demo:boolean}) {
           <nav className="client-tabs" aria-label="Client sections">{clientTabs.map(item=><button key={item} aria-current={tab===item?'page':undefined} onClick={()=>setTab(item)}>{item}</button>)}</nav>
           {tab==='Assessments' && <ClientAssessments key={current.id} clientId={current.id} admin={employee.role==='Admin'}/>}
           {tab==='Progress' && <ClientProgress key={current.id+':'+current.stage} isb={current.isb} stage={current.stage} visits={currentVisits}
-            client={current} canEdit={!isEngineer} onSave={()=>done('Project progress saved.')} openNetMetering={()=>{
+            client={current} canEdit={!isEngineer} onSave={()=>done('Project progress saved.')}
+            employees={data.employees} assessmentVisits={data.visits.filter(visit=>visit.client_id===current.id)}
+            onAssessmentSave={()=>done('Site assessment assignment saved.')} openNetMetering={()=>{
               navigate('Net Metering');setNetMeteringClient(current.id);
             }} openQuotation={()=>{navigate('Quotations');setQuotationClient(current.id);}}/>}
           {tab==='Overview' && <div className="two-columns">
@@ -311,13 +314,14 @@ export default function Workspace({demo}:{demo:boolean}) {
             </Section>}/></>}
           {tab==='Files' && <Section title="Client files">
             {!demo && <ClientDriveStatus key={current.id} clientId={current.id} admin={isAdmin}/>}
-            <FileRows files={data.files.filter(item=>item.client_id===current.id)} person={person}/>
+            {!!currentFiles.length && <FileRows files={currentFiles} person={person}/>}
+            <ClientAssessmentFiles key={current.id} clientId={current.id} hasOtherFiles={!!currentFiles.length}/>
           </Section>}
           {tab==='Activity' && <Section title="Client activity"><ActivityRows items={data.activity.filter(item=>item.client_id===current.id)} client={byClient} employees={data.employees}/></Section>}
         </>:imported ? <>
           <div className="page-head"><div>
             <button className="text-link back-link" onClick={closeClient}><ArrowLeft size={15}/>Back to Clients</button>
-            <div className="client-heading"><h1>{imported.name || 'Client name pending'}</h1><span className="isb id-chip">{imported.isb}</span></div>
+            <div className="client-heading"><h1>{imported.name || 'Client name pending'}</h1><span className="isb id-chip client-id-chip" style={clientColorStyle(imported.isb)}>{imported.isb}</span></div>
             <p>{cityOf(imported.address)}</p>
           </div></div>
           <section className="client-summary panel" aria-label="Client summary">
@@ -443,8 +447,14 @@ export default function Workspace({demo}:{demo:boolean}) {
           {screen==='Settings' && isAdmin && <>
             <CalendarSetup/>
             <Section title="Employees" action={<button className="primary compact" onClick={()=>setEditor({kind:'employee'})}><Plus size={16}/>Approve employee</button>}>
-              <ul className="record-list">{data.employees.map(item=><li className="record" key={item.id}><div className="grow"><strong>{item.name}</strong><p className="record-meta">{item.email} · {item.role} · {item.active?'Active':'Inactive'}</p></div>
-                {item.id!==employee.id && <button className="compact" onClick={()=>void act({op:'employee',id:item.id,active:!item.active})}>{item.active?'Deactivate':'Reactivate'}</button>}</li>)}</ul>
+              <ul className="record-list">{data.employees.map(item=><li className="record" key={item.id}><div className="grow"><strong>{item.name}</strong><p className="record-meta">{item.email} · {item.role} · {item.active?'Active':'Inactive'}{item.field_engineer?' · Field assignments enabled':''}</p></div>
+                <div className="actions">
+                  {item.active && item.role!=='Engineer' && <button className="compact" disabled={busy===item.id}
+                    aria-label={(item.field_engineer?'Disable':'Enable')+' field assignments for '+item.name}
+                    onClick={()=>void act({op:'field_engineer',id:item.id,enabled:!item.field_engineer},'Field assignment access updated.',item.id)}>
+                    {item.field_engineer?'Disable field assignments':'Enable field assignments'}</button>}
+                  {item.id!==employee.id && <button className="compact" onClick={()=>void act({op:'employee',id:item.id,active:!item.active})}>{item.active?'Deactivate':'Reactivate'}</button>}
+                </div></li>)}</ul>
             </Section>
             <Section title="Integration jobs">{data.jobs.length?<ul className="record-list">{data.jobs.map(item=><li key={item.id} className="record"><div className="grow"><strong>{item.kind} · {item.state}</strong>
               <p className="record-meta">{item.attempts} attempts</p>{item.error && <p className="error">{item.error}</p>}</div>

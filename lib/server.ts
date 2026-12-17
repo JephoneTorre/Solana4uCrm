@@ -54,6 +54,7 @@ export async function demoDatabase() {
       ['public.net_metering_board(uuid)','supabase/migrations/202612160024_net_metering.sql'],
       ['enum:Project Complete','supabase/migrations/202612160025_project_stages.sql'],
       ['public.project_workflow(text,jsonb)','supabase/migrations/202612160026_project_workflow.sql'],
+      ['public.project_workflow_before_progress_changes(text,jsonb)','supabase/migrations/202612170027_project_progress.sql'],
       ['public.seed_demo_calendars()','demo/calendars.sql'],
     ];
     for(const [signature,file] of upgrades) {
@@ -130,6 +131,7 @@ const bindings:Record<string,string[]> = {
   crm_snapshot:[],client_directory:[],client_progress:['target_isb'],set_client_progress:['target','stage','note'],
   net_metering_board:['target'],net_metering_write:['op','input'],
   project_workflow:['op','input'],
+  set_field_engineer:['target','enabled'],
   crm_write:['op','p'],finalize_file:['target','employee'], claim_job:['job_kind'],
   finish_job:['job_id','token','kind_filter','outcome'], queue_teamup_delivery:['calendar_id','delivery_id','event_ids','removed_ids'],archive_object:['job_id','token'],
   approve_employee:['target','employee_email','employee_name','employee_role','actor'],recover_uploads:[],
@@ -161,6 +163,10 @@ export async function rpc<T>(name:keyof typeof bindings,args:RpcArgs = {},sessio
     return result.data as T;
   } catch (error) {
     const issue = error as {code?:string;message?:string};
+    if ((name==='set_field_engineer' && ['PGRST202','42883'].includes(issue.code ?? '')) ||
+      (name==='project_workflow' && issue.message==='Unknown project action.' && ['back','assign_assessment'].includes(String(args.op)))) {
+      throw new HttpError(503,'Apply 202612170027_project_progress.sql to enable stage rollback and field assignments.');
+    }
     if (name==='project_workflow' && ['PGRST202','42883'].includes(issue.code ?? '')) {
       throw new HttpError(503,'Project progress needs the latest CRM database migrations.');
     }

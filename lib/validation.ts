@@ -32,6 +32,7 @@ export const writeSchema = z.discriminatedUnion('op',[
   z.object({op:z.literal('proposal'),client_id:uuid,id:uuid.optional(),title:required(300),amount:z.number().min(0).max(999999999999).nullable(),status:z.enum(proposalStatuses),notes:text(4000)}),
   z.object({op:z.literal('assessment'),id:uuid,assessment}),
   z.object({op:z.literal('employee'),id:uuid,active:z.boolean()}),
+  z.object({op:z.literal('field_engineer'),id:uuid,enabled:z.boolean()}),
   z.object({op:z.literal('retry'),id:uuid}),
   z.object({op:z.literal('retry_visit'),id:uuid}),
   z.object({op:z.literal('reconcile'),id:uuid})
@@ -56,6 +57,9 @@ export type NetMeteringAction = z.infer<typeof netMeteringSchema>;
 export const projectWorkflowSchema = z.discriminatedUnion('op',[
   z.object({...netMeteringClient,op:z.literal('choice'),requested:z.boolean()}),
   z.object({...netMeteringClient,op:z.literal('advance'),expected_stage:z.enum(stages),note:text(500).optional()}),
-  z.object({...netMeteringClient,op:z.literal('close_lost'),expected_stage:z.enum(stages),note:text(500).optional()})
+  z.object({...netMeteringClient,op:z.literal('close_lost'),expected_stage:z.enum(stages),note:text(500).optional()}),
+  z.object({...netMeteringClient,op:z.literal('back'),expected_stage:z.enum(stages),target_stage:z.enum(stages),note:text(500).optional()}),
+  z.object({...netMeteringClient,op:z.literal('assign_assessment'),engineer:uuid,expected_revision:uuid.optional(),
+    starts_at:at,ends_at:at,address:required(255)})
 ]);
 export type ProjectWorkflowAction = z.infer<typeof projectWorkflowSchema>;

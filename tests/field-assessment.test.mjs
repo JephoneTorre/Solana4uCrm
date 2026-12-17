@@ -208,6 +208,63 @@ test('assigned ISB visits, upload recovery, office access, and idempotent Drive 
   assert.deepEqual(files.get(archivedFollowup.drive_folder).parents,[collection.id]);
   assert.equal([...files.values()].filter(file=>file.name==='Assessments').length,1);
 
+  await t.test('project rollback and field assignments preserve the same Admin account',async()=>{
+    const project='20000000-0000-4000-8000-000000000003';
+    const workflow=(actor,op,input)=>as(actor,'select project_workflow($1,$2)',[op,{client_id:project,...input}]);
+    const assignments=async actor=>(await as(actor,'select field_assignments() as value'))[0].value;
+    await assert.rejects(assignments(admin),{code:'42501'});
+    await assert.rejects(as(office,'select set_field_engineer($1,true)',[office]),{code:'42501'});
+    await as(admin,'select set_field_engineer($1,true)',[admin]);
+    assert.equal((await as(admin,'select employee_role_for_user() as role'))[0].role,'Admin');
+
+    const rollback={expected_stage:'Proposal',target_stage:'Site Assessment',note:'Review site measurements'};
+    await assert.rejects(workflow(office,'back',{...rollback,target_stage:'Installation'}),/Choose an earlier stage/);
+    await workflow(office,'back',rollback);
+    const history=(await as(office,"select client_progress('ISB-1036') as value"))[0].value;
+    assert.ok(history.some(entry=>entry.stage==='Site Assessment' && entry.note===rollback.note));
+
+    const assignment={engineer:admin,starts_at:'2030-12-17T09:00:00+08:00',ends_at:'2030-12-17T10:00:00+08:00',address:'Test roof'};
+    await workflow(office,'assign_assessment',assignment);
+    const visit=(await assignments(admin)).find(item=>item.isb==='ISB-1036');
+    assert.equal(visit.kind,'Site Assessment');
+    assert.equal(visit.address,assignment.address);
+    assert.ok(!(await assignments(engineer)).some(item=>item.id===visit.id));
+    await assert.rejects(workflow(office,'assign_assessment',assignment),/assignment changed/);
+    const revision=()=>sqlValue('select revision as value from visits where id=$1',[visit.id]);
+    await workflow(office,'assign_assessment',{...assignment,engineer,expected_revision:await revision()});
+    assert.ok((await assignments(engineer)).some(item=>item.id===visit.id));
+    assert.ok(!(await assignments(admin)).some(item=>item.id===visit.id));
+    await workflow(office,'assign_assessment',{...assignment,expected_revision:await revision()});
+
+    await workflow(office,'back',{expected_stage:'Site Assessment',target_stage:'Inquiry'});
+    assert.ok((await assignments(admin)).some(item=>item.id===visit.id));
+    const prepared=await prepare(admin,visit.id,'Assessment from the Admin account',[captions[0]]);
+    await upload(admin,prepared.id,captions[0]);
+    await finalize(admin,visit.id,prepared);
+    assert.ok((await assignments(admin)).find(item=>item.id===visit.id).submitted_at);
+    assert.equal(await sqlValue('select count(*)::int as value from integration_jobs where resource_id=$1',[visit.id]),0);
+
+    for (const stage of ['Inquiry','Site Assessment','Proposal']) {
+      await workflow(office,'advance',{expected_stage:stage});
+    }
+    await workflow(office,'choice',{requested:true});
+    for (const stage of ['Contract Signing','Installation','System Turnover']) {
+      await workflow(office,'advance',{expected_stage:stage});
+    }
+    const netMetering=(op,input)=>as(office,'select net_metering_write($1,$2)',[op,{client_id:project,...input}]);
+    await netMetering('utility_activated',{});
+    await netMetering('final_turnover',{notified:true,documents_handed_over:true,credits_explained:true});
+    const finished=()=>sqlValue('select final_turnover_at as value from net_metering_applications where client_id=$1',[project]);
+    const originalTurnover=await finished();
+    await workflow(office,'back',{expected_stage:'Project Complete',target_stage:'Installation'});
+    assert.equal(await sqlValue('select phase as value from net_metering_applications where client_id=$1',[project]),2);
+    for (const stage of ['Installation','System Turnover','Net Metering']) {
+      await workflow(office,'advance',{expected_stage:stage});
+    }
+    assert.equal(await sqlValue('select stage as value from clients where id=$1',[project]),'Project Complete');
+    assert.deepEqual(await finished(),originalTurnover);
+  });
+
   await db.close();
   closed=true;
   if (process.env.CRM_FIELD_BROWSER) await checkOfficeBrowser(cleanups,scratch,resumed.id,notes);
@@ -255,6 +312,13 @@ async function checkOfficeBrowser(cleanups,scratch,submission,notes) {
     assert.deepEqual(await response.body(),photo);
     assert.match(response.headers()['content-disposition'],/^attachment/);
   }
+  await page.getByRole('button',{name:'Files',exact:true}).click();
+  const photoFiles=page.getByRole('list',{name:'Assessment photos',exact:true});
+  const photoLink=page.getByRole('link',{name:'Download Site Assessment photo 1',exact:true});
+  const photoFile=photoFiles.getByRole('listitem').filter({has:photoLink});
+  await photoFile.getByText('Archived to Drive',{exact:true}).waitFor();
+  const download=await photoLink.getAttribute('href');
+  assert.equal(download,'/api/field-assessments/'+submission+'/photos/'+photoA+'?download');
   await page.getByRole('button',{name:'Activity',exact:true}).click();
   await page.getByText('Visit assessment submitted',{exact:true}).first().waitFor();
 }

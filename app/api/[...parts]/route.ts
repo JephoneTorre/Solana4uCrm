@@ -250,6 +250,7 @@ async function route(req:Request,parts:string[]) {
       throw new HttpError(409,'Use the Calendars screen to manage events on this mirrored Teamup calendar.');
     }
     const {op,...p} = input;
+    if(input.op==='field_engineer') return json({id:await rpc<string>('set_field_engineer',{target:input.id,enabled:input.enabled},session)});
     if(input.op==='client_stage') return json({id:input.note===undefined
       ? await rpc('set_client_stage',{target:input.id,stage:input.stage},session)
       : await rpc('set_client_progress',{target:input.id,stage:input.stage,note:input.note},session)},201);

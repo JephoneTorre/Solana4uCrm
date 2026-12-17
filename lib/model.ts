@@ -17,7 +17,7 @@ export const draftFields = {name:'Client name',contact:'Phone or email',address:
 export const demoMessage = 'Name: Elena Ramos\nContact: 0917 000 1042\nAddress: Pavia, Iloilo\nInterest: 5 kW hybrid solar\nNotes: Please send an estimate. I can share my electric bill.\nVisit: Next Saturday morning';
 
 export type Role = typeof roles[number];
-export type Employee = {id:string; email:string; name:string; role:Role; active:boolean};
+export type Employee = {id:string; email:string; name:string; role:Role; active:boolean; field_engineer?:boolean};
 export type Calendar = {id:number;label:string};
 export type Client = {id:string; isb:string; name:string; contact:string; address:string; interest:string; stage:typeof stages[number];
   net_metering_requested?:boolean|null; owner:string|null; next_action:string; archive_folder:string|null};

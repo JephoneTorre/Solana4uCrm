@@ -1,10 +1,10 @@
 'use client';
 
-import {useEffect,useId,useState} from 'react';
-import {ArrowUpRight,CalendarDays,Check,ChevronDown,ChevronUp,Clock3,MapPin,UserRound} from 'lucide-react';
+import {useEffect,useId,useState,type CSSProperties} from 'react';
+import {ArrowUpRight,CalendarDays,Check,ChevronDown,ChevronUp,CircleCheck,Clock3,Ellipsis,MapPin,UserRound} from 'lucide-react';
 import type {CalendarPopup} from '../lib/calendar-model';
 import {appointmentTime,isUpcoming,nextVisit,progressSteps,type DirectoryCard,type DirectoryVisit,type Milestone} from '../lib/client-directory';
-import {projectStage,type Client,type ProjectStage} from '../lib/model';
+import {localVisit,projectStage,type Client,type Employee,type ProjectStage,type Visit} from '../lib/model';
 import type {NetMeteringApplication} from '../lib/net-metering';
 import type {ProjectWorkflowAction} from '../lib/validation';
 import {CalendarEventAttachments,CalendarEventInformation,CalendarEventSummary} from './calendar-event-dialog';
@@ -16,6 +16,14 @@ const showDate=(value:string)=>value.length===10?dateLabel(value):momentDate.for
 const appointmentLabel=(visit:DirectoryVisit)=>visit.all_day?dateLabel(visit.start)+' · All day':showDate(visit.start);
 const cardName=(card:DirectoryCard)=>card.name || 'Client name pending';
 export const nextAction=(card:DirectoryCard)=>card.next_action || (card.id?'No next action set':'Review client details');
+const clientHues=[215,150,32,272,187,340,88,239,10,300,170,52];
+
+export function clientColorStyle(isb:string):CSSProperties {
+  let hash=0;
+  const normalized=isb.toUpperCase().replace(/[\s_-]+/g,'');
+  for (const character of normalized) hash=(Math.imul(31,hash)+character.charCodeAt(0))>>>0;
+  return {'--client-hue':clientHues[hash%clientHues.length]} as CSSProperties;
+}
 
 export function DirectoryCards({cards,person,open,filtered}:{cards:DirectoryCard[];person:(id:string|null)=>string;open:(card:DirectoryCard)=>void;filtered:boolean}) {
   if (!cards.length) return <div className="panel directory-empty"><Empty>
@@ -23,8 +31,8 @@ export function DirectoryCards({cards,person,open,filtered}:{cards:DirectoryCard
   </Empty></div>;
   return <ul className="directory-grid" aria-label="Client records">{cards.map(card=>{
     const upcoming=nextVisit(card.visits);
-    return <li key={card.isb.toLowerCase()} className="directory-card">
-      <div className="directory-card-top"><span className="isb id-chip">{card.isb}</span>{card.stage && <Stage stage={card.stage}/>}</div>
+    return <li key={card.isb.toLowerCase()} className="directory-card" style={clientColorStyle(card.isb)}>
+      <div className="directory-card-top"><span className="isb id-chip client-id-chip">{card.isb}</span>{card.stage && <Stage stage={card.stage}/>}</div>
       <h2><button className="record-title directory-open" onClick={()=>open(card)}>{cardName(card)}<ArrowUpRight size={17} aria-hidden/></button></h2>
       <div className="directory-meta"><span><MapPin size={15} aria-hidden/>{cityOf(card.address)}</span><span><UserRound size={15} aria-hidden/>{person(card.owner)}</span></div>
       {card.id && <div className="directory-action"><small>Next action</small><strong>{nextAction(card)}</strong></div>}
@@ -113,9 +121,48 @@ const projectActions:Partial<Record<ProjectStage,string>>={
   'Contract Signing':'Start installation',Installation:'Record installation complete','System Turnover':'Record system turnover'
 };
 
-export function ClientProgress({isb,stage,visits,client,canEdit,onSave,openNetMetering,openQuotation}:{
+function SiteAssessmentAssignment({client,appointments,employees,editing,edit,onSave}:{
+  client:Client;appointments:Visit[];employees:Employee[];editing:boolean;edit?:(editing:boolean)=>void;onSave:()=>Promise<void>;
+}) {
+  const scheduled=appointments.filter(visit=>visit.kind==='Site Assessment' && visit.status==='Scheduled');
+  const assignment=scheduled.find(visit=>visit.calendar_ids.length===0);
+  const visit=assignment ?? scheduled.find(visit=>appointmentTime(visit.ends_at)>Date.now());
+  const engineer=employees.find(employee=>employee.id===visit?.engineer);
+  const eligible=employees.filter(employee=>employee.active && (employee.role==='Engineer' || employee.field_engineer));
+  return <div className="project-actions assessment-assignment">
+    <div className="assessment-assignment-heading">
+      <h3>Site assessment</h3>
+      {!editing && edit && (!visit || assignment) && eligible.length>0 &&
+        <button type="button" className="compact" onClick={()=>edit(true)}>{assignment?'Edit assessment assignment':'Assign site assessment'}</button>}
+    </div>
+    {editing ? <RecordForm label="Save assignment" disabled={!eligible.length} submit={async values=>{
+      const update:ProjectWorkflowAction={op:'assign_assessment',client_id:client.id,
+        engineer:String(values.get('engineer')),starts_at:String(values.get('start'))+':00+08:00',
+        ends_at:String(values.get('end'))+':00+08:00',address:String(values.get('address')),
+        expected_revision:assignment?.revision};
+      await api('project-workflow',update);
+      edit?.(false);
+      await onSave();
+    }}>
+      <Field title="Assessment engineer" wide><select name="engineer" required defaultValue={assignment?.engineer ?? ''}>
+        <option value="">Select an engineer</option>
+        {eligible.map(employee=><option key={employee.id} value={employee.id}>{employee.name}</option>)}
+      </select></Field>
+      <Field title="Start · Manila time"><input type="datetime-local" name="start" required defaultValue={assignment && localVisit(assignment.starts_at)}/></Field>
+      <Field title="End · Manila time"><input type="datetime-local" name="end" required defaultValue={assignment && localVisit(assignment.ends_at)}/></Field>
+      <Field title="Site address" wide><input name="address" required maxLength={255} defaultValue={assignment?.address ?? client.address}/></Field>
+      <p className="muted wide">The scheduled visit appears in My Assignments in the Solana mobile app.</p>
+      <button className="text-link wide" type="button" onClick={()=>edit?.(false)}>Cancel</button>
+    </RecordForm> : visit ? <dl className="assessment-assignment-details">
+      <div><dt>Engineer</dt><dd>{engineer?.name ?? 'Unavailable'}</dd></div>
+      <div><dt>Scheduled time</dt><dd><time dateTime={visit.starts_at}>{showDate(visit.starts_at)} PHT</time></dd></div>
+    </dl> : <p className="muted">{eligible.length?'No engineer assigned.':'Enable field assignments in Settings → Employees to assign an engineer.'}</p>}
+  </div>;
+}
+
+export function ClientProgress({isb,stage,visits,client,canEdit,onSave,openNetMetering,openQuotation,employees=[],assessmentVisits=[],onAssessmentSave=onSave}:{
   isb:string;stage:DirectoryCard['stage'];visits:DirectoryVisit[];client?:Client;canEdit:boolean;onSave:()=>Promise<void>;
-  openNetMetering?:()=>void;openQuotation?:()=>void;
+  openNetMetering?:()=>void;openQuotation?:()=>void;employees?:Employee[];assessmentVisits?:Visit[];onAssessmentSave?:()=>Promise<void>;
 }) {
   const [milestones,setMilestones]=useState<Milestone[]>();
   const [error,setError]=useState('');
@@ -145,11 +192,19 @@ export function ClientProgress({isb,stage,visits,client,canEdit,onSave,openNetMe
     const timer=window.setInterval(load,15000);
     return ()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',load);};
   },[isb,stage,clientId,requested]);
-  const upcoming=visits.filter(visit=>isUpcoming(visit));
+  const fieldVisits:DirectoryVisit[]=assessmentVisits.filter(visit=>visit.calendar_ids.length===0 && visit.status==='Scheduled' &&
+    !visits.some(appointment=>appointment.id===visit.id)).map(visit=>({
+    id:visit.id,calendar_id:null,teamup_id:null,title:visit.kind,start:visit.starts_at,all_day:false,location:visit.address,
+    employee:employees.find(employee=>employee.id===visit.engineer)?.name ?? '',cancelled:false,inferred:false,
+  }));
+  const upcoming=[...visits,...fieldVisits].filter(visit=>isUpcoming(visit)).sort((a,b)=>appointmentTime(a.start)-appointmentTime(b.start));
   const current=stage===null?null:projectStage(stage);
   const signing=current==='Contract Signing';
   const mayAdvance=canEdit || current==='Installation' || current==='System Turnover';
-  const advanceLabel=current && projectActions[current];
+  const advanceLabel=current==='Net Metering' && application?.status==='Done'?'Restore project completion':current && projectActions[current];
+  const steps=progressSteps(stage,milestones ?? [],requested);
+  const previous=steps.filter(step=>step.state==='complete').reverse();
+  const mayGoBack=canEdit && previous.length>0;
   const mayClose=canEdit && requested==null && current!==null &&
     ['Inquiry','Site Assessment','Quotation and Follow-up','Contract Signing'].includes(current);
   const outstanding=application?.requirements.filter(item=>item.phase<=application.phase && item.status!=='Received').length ?? 0;
@@ -158,16 +213,22 @@ export function ClientProgress({isb,stage,visits,client,canEdit,onSave,openNetMe
     !application.requirements.length && !application.reminders.length);
   return <div className="progress-layout">
     <Section title="Project progress">
-      {client && <div className="project-actions">
+      {client && canEdit && current==='Site Assessment' && <SiteAssessmentAssignment client={client} appointments={assessmentVisits}
+        employees={employees} editing={action==='assign_assessment'}
+        edit={!action || action==='assign_assessment'?editing=>setAction(editing?'assign_assessment':undefined):undefined} onSave={onAssessmentSave}/>}
+      {client && action!=='assign_assessment' && <div className="project-actions">
         {signing || requested!=null ? <p><strong>Net metering</strong> · {requested==null?'Decision needed':requested?'Requested':'Standard project'}</p> : null}
-        {current==='Net Metering' && application && <p>{application.utility_activated_at?'Utility activation confirmed. Final Net Metering Turnover is next.':'Track permits, the utility application, and activation on the Net Metering board.'}</p>}
+        {current==='Net Metering' && application && <p>{application.status==='Done'?'Final net metering turnover was recorded.':application.utility_activated_at?'Utility activation confirmed. Final Net Metering Turnover is next.':'Track permits, the utility application, and activation on the Net Metering board.'}</p>}
         {requested && openNetMetering && <button type="button" className="text-link" onClick={openNetMetering}>Open Net Metering card <ArrowUpRight size={15} aria-hidden="true"/></button>}
         {canEdit && current==='Quotation and Follow-up' && openQuotation && <button type="button" className="text-link" onClick={openQuotation}>Open quotations <ArrowUpRight size={15} aria-hidden="true"/></button>}
-        {action ? <RecordForm key={action} label={action==='choice'?'Save choice':action==='close_lost'?'Confirm closed lost':advanceLabel || 'Save'} submit={async values=>{
+        {action ? <RecordForm key={action} label={action==='choice'?'Save choice':action==='close_lost'?'Confirm closed lost':action==='back'?'Move project back':advanceLabel || 'Save'} submit={async values=>{
           const client_id=client.id;
+          const note=String(values.get('note') ?? '');
           const update:ProjectWorkflowAction=action==='choice'
             ? {op:action,client_id,requested:values.get('requested')==='yes'}
-            : {op:action,client_id,expected_stage:client.stage,note:String(values.get('note') ?? '')};
+            : action==='back'
+              ? {op:action,client_id,expected_stage:client.stage,target_stage:values.get('target_stage') as Client['stage'],note}
+              : {op:action,client_id,expected_stage:client.stage,note};
           await api('project-workflow',update);
           setAction(undefined);
           await onSave();
@@ -175,6 +236,9 @@ export function ClientProgress({isb,stage,visits,client,canEdit,onSave,openNetMe
           {action==='choice' ? <Field title="Does the client want net metering?" wide><select name="requested" required defaultValue={requested==null?'':requested?'yes':'no'}>
             <option value="">Select an answer</option><option value="yes">Yes</option><option value="no">No</option>
           </select></Field> : <>
+            {action==='back' && <Field title="Earlier stage" wide><select name="target_stage" required>
+              {previous.map(({label})=><option key={label} value={label==='Quotation and Follow-up'?'Proposal':label}>{label}</option>)}
+            </select></Field>}
             {action==='advance' && application && (outstanding>0 || noReminder) && <p className="notice wide">
               {outstanding>0 && `${outstanding} outstanding ${outstanding===1?'requirement will':'requirements will'} carry over. `}
               {noReminder && 'This phase has no assigned reminder.'}
@@ -182,14 +246,26 @@ export function ClientProgress({isb,stage,visits,client,canEdit,onSave,openNetMe
             <Field title="Milestone note (optional)" wide><textarea name="note" maxLength={500} rows={2}/></Field>
           </>}
           <button className="text-link wide" type="button" onClick={()=>setAction(undefined)}>Cancel</button>
-        </RecordForm> : <div className="actions">
+        </RecordForm> : <div className="actions project-workflow-controls">
           {canEdit && signing && mayChangeChoice && <button type="button" className={requested==null?'primary':''} onClick={()=>setAction('choice')}>
             {requested==null?'Record net metering choice':'Change net metering choice'}</button>}
           {mayAdvance && advanceLabel && (!signing || requested!=null) && <button type="button" className="primary" onClick={()=>setAction('advance')}>{advanceLabel}</button>}
-          {mayClose && <button type="button" className="text-link" onClick={()=>setAction('close_lost')}>Close as lost</button>}
+          {(mayGoBack || mayClose) && <details className="project-more-actions" onBlur={event=>{
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open=false;
+          }} onKeyDown={event=>{
+            if (event.key!=='Escape' || !event.currentTarget.open) return;
+            event.currentTarget.open=false;
+            event.currentTarget.querySelector('summary')?.focus();
+          }}>
+            <summary><Ellipsis size={17} aria-hidden/>More actions</summary>
+            <div className="project-more-actions-list">
+              {mayGoBack && <button type="button" onClick={()=>setAction('back')}>Go back to an earlier stage</button>}
+              {mayClose && <button type="button" onClick={()=>setAction('close_lost')}>Close as lost</button>}
+            </div>
+          </details>}
         </div>}
       </div>}
-      <ol className="progress-steps">{progressSteps(stage,milestones ?? [],requested).map(({label,state,milestone})=>
+      <ol className="progress-steps">{steps.map(({label,state,milestone})=>
         <li key={label} className={'progress-step '+state} aria-current={state==='current'?'step':undefined}>
           <span className="progress-dot" aria-hidden>{state==='complete'?<Check size={15}/>:state==='current' && <span/>}</span>
           <div><strong>{label}</strong><small>{state==='complete'?'Completed':state==='current'?(label==='Closed Lost' || label==='Project Complete'?'Outcome':'Current stage'):state==='skipped'?'Not reached':'Upcoming'}</small>
@@ -201,12 +277,17 @@ export function ClientProgress({isb,stage,visits,client,canEdit,onSave,openNetMe
       <Section title="Upcoming visits"><DirectoryVisits visits={upcoming}/></Section>
       <Section title="Recorded milestones">
         {error?<p className="error" role="alert">{error}</p>:!milestones?<p className="muted" role="status">Loading milestones…</p>:
-          !milestones.length?<Empty>No milestones recorded.</Empty>:<ul className="record-list">{milestones.map((entry,index)=><li className="record progress-moment" key={index}>
-            <Clock3 size={16} aria-hidden/><div><strong>{entry.label}</strong>
-              <p className="record-meta"><time dateTime={entry.date}>{showDate(entry.date)}</time> · {entry.employee ?? (entry.visit_start?'Teamup sync':'Employee unavailable')}</p>
-              {entry.note && <p>{entry.note}</p>}{entry.visit_start && <p>New time · {showDate(entry.visit_start)}</p>}
-            </div>
-          </li>)}</ul>}
+          !milestones.length?<Empty>No milestones recorded.</Empty>:<ul className="record-list">{milestones.map((entry,index)=>{
+            const assessmentComplete=entry.label==='Assessment completed';
+            const complete=assessmentComplete || entry.stage==='Project Complete';
+            const Icon=complete?CircleCheck:Clock3;
+            return <li className={'record progress-moment'+(complete?' complete':'')} key={index}>
+              <Icon size={16} aria-hidden/><div><strong className={assessmentComplete?'assessment-complete-badge':undefined}>{entry.label}</strong>
+                <p className="record-meta"><time dateTime={entry.date}>{showDate(entry.date)}</time> · {entry.employee ?? (entry.visit_start?'Teamup sync':'Employee unavailable')}</p>
+                {entry.note && <p>{entry.note}</p>}{entry.visit_start && <p>New time · {showDate(entry.visit_start)}</p>}
+              </div>
+            </li>;
+          })}</ul>}
       </Section>
     </div>
   </div>;

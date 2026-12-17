@@ -1,5 +1,6 @@
 'use client';
 import {useCallback,useEffect,useState} from 'react';
+import {Camera,Download} from 'lucide-react';
 import {api} from './forms';
 import {Empty,Section,dateLabel,timeLabel} from './workspace-ui';
 import styles from './client-assessments.module.css';
@@ -14,11 +15,11 @@ const archiveLabel:Record<string,string>={
   Pending:'Drive archive pending',Running:'Archiving to Drive',Archived:'Archived to Drive',
   Review:'Drive archive needs review',Legacy:'Saved to CRM'
 };
+const photoUrl=(assessment:string,photo:string)=>'/api/field-assessments/'+assessment+'/photos/'+photo;
 
-export function ClientAssessments({clientId,admin}:{clientId:string;admin:boolean}) {
+function useClientAssessments(clientId:string) {
   const [rows,setRows]=useState<Assessment[]>();
   const [error,setError]=useState('');
-  const [retrying,setRetrying]=useState<string>();
   const load=useCallback(async(signal?:AbortSignal)=>{
     try {
       const results=await api<Assessment[]>('clients/'+clientId+'/assessments');
@@ -33,6 +34,36 @@ export function ClientAssessments({clientId,admin}:{clientId:string;admin:boolea
     const timer=window.setInterval(()=>void load(controller.signal),15000);
     return ()=>{controller.abort();window.clearInterval(timer);};
   },[load]);
+  return {rows,error,load,setError};
+}
+
+export function ClientAssessmentFiles({clientId,hasOtherFiles}:{clientId:string;hasOtherFiles:boolean}) {
+  const {rows,error}=useClientAssessments(clientId);
+  if (error) return <p role="alert" className="error">{error}</p>;
+  if (!rows) return <p className="muted" role="status">Loading assessment photos…</p>;
+  const photos=rows.flatMap(row=>row.photos.map((photo,index)=>({row,photo,label:row.visit_kind+' photo '+(index+1)})));
+  if (!photos.length) return hasOtherFiles?null:<Empty>No files uploaded.</Empty>;
+  return <ul className="record-list" aria-label="Assessment photos">{photos.map(({row,photo,label})=>
+    <li className="record" key={row.id+':'+photo.id}>
+      <span className="record-marker file-marker"><Camera size={16} aria-hidden/></span>
+      <div className="grow"><strong>{label}</strong>
+        <p className="record-meta">{row.engineer}{row.submitted_at && ' · '+dateLabel(row.submitted_at)}</p>
+        {photo.caption && <p className="record-meta break-words">{photo.caption}</p>}
+        <div className="actions file-status"><span className="badge positive">Available in CRM</span>
+          <span className={'badge '+(row.drive_status==='Archived'?'positive':row.drive_status==='Review'?'negative':'neutral')}>
+            {archiveLabel[row.drive_status]}
+          </span>
+        </div>
+      </div>
+      <a className="button-link compact" aria-label={'Download '+label} href={photoUrl(row.id,photo.id)+'?download'}>
+        <Download size={14} aria-hidden/>Download
+      </a>
+    </li>)}</ul>;
+}
+
+export function ClientAssessments({clientId,admin}:{clientId:string;admin:boolean}) {
+  const {rows,error,load,setError}=useClientAssessments(clientId);
+  const [retrying,setRetrying]=useState<string>();
 
   async function retry(id:string) {
     setRetrying(id);
@@ -58,7 +89,7 @@ export function ClientAssessments({clientId,admin}:{clientId:string;admin:boolea
         <p className="record-meta">Submitted by {row.engineer}{row.submitted_at && <> on {dateLabel(row.submitted_at)} at {timeLabel(row.submitted_at)} PHT</>}</p>
         <p className={styles.description}>{row.description}</p>
         {!!row.photos.length && <ul className={styles.photos}>{row.photos.map((photo,index)=>{
-          const href='/api/field-assessments/'+row.id+'/photos/'+photo.id;
+          const href=photoUrl(row.id,photo.id);
           const label='Photo '+(index+1);
           return <li key={photo.id}>
             {['image/jpeg','image/png','image/webp'].includes(photo.mime) &&

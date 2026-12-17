@@ -23,5 +23,7 @@ async function poll(endpoint,authorization=token) {
 }
 const jobs=driveOnly?[]:[poll('calendar-tick')];
 if (!driveOnly && !calendarOnly) jobs.push(poll('tick'));
-if (!calendarOnly && driveToken && (driveOnly || process.env.CRM_CLIENT_DRIVE_ENABLED==='true')) jobs.push(poll('drive-tick',driveToken));
+if (!calendarOnly && driveToken && (driveOnly || process.env.CRM_CLIENT_DRIVE_ENABLED==='true' || process.env.CRM_DRIVE_ENABLED==='true')) {
+  jobs.push(poll('drive-tick',driveToken));
+}
 await Promise.all(jobs);

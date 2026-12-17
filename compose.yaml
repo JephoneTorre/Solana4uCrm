@@ -52,6 +52,9 @@ services:
     environment:
       CRM_WORKER_TOKEN: ${CRM_WORKER_TOKEN:?set CRM_WORKER_TOKEN}
       CRM_WORKER_BASE_URL: http://crm:3000
+      CRM_DRIVE_WORKER_TOKEN: ${CRM_DRIVE_WORKER_TOKEN:-}
+      CRM_CLIENT_DRIVE_ENABLED: ${CRM_CLIENT_DRIVE_ENABLED:-false}
+      CRM_DRIVE_ENABLED: ${CRM_DRIVE_ENABLED:-false}
     depends_on:
       crm:
         condition: service_healthy
