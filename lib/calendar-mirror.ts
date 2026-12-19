@@ -679,15 +679,16 @@ export async function mirrorRequest(method:string,segment:string|undefined,url:s
     const to=manilaDay(new Date(midday+365*86400000));
     const snapshot=await rpc<CalendarSnapshot>('calendar_snapshot',{first_day:from,last_day:to,client_filter:null},session);
     const names=new Map(snapshot.connections.map(connection=>[connection.id,connection.name]));
-    const isb=/^isb[\s_-]*(\d+)$/.exec(query)?.[1];
-    const isbMatches=(value:string)=>[...value.matchAll(/(?:^|[^a-z0-9])isb[\s_-]*(\d+)(?![a-z0-9])/gi)].some(match=>match[1]===isb);
+    const clientId=/^(isb|asb)[\s_-]*(\d+)$/.exec(query);
+    const matchesClientId=(value:string)=>[...value.matchAll(/(?:^|[^a-z0-9])(isb|asb)[\s_-]*(\d+)(?![a-z0-9])/gi)]
+      .some(match=>match[1].toLowerCase()===clientId?.[1] && match[2]===clientId?.[2]);
     const limit=25;
     const results:CalendarSearchResult[]=[];
     for (const event of [...snapshot.events].reverse()) {
       if (event.cancelled) continue;
       const {title,start_dt:start,directory_isb:configured}=event.details;
       const linked=client && event.client_id===client;
-      const matches=isb?linked || isbMatches(title) || (typeof configured==='string' && isbMatches(configured))
+      const matches=clientId?linked || matchesClientId(title) || (typeof configured==='string' && matchesClientId(configured))
         :linked || title.toLowerCase().includes(query) || (typeof configured==='string' && configured.toLowerCase().includes(query));
       if (matches) results.push({id:event.id,calendar_id:event.calendar_id,calendar_name:names.get(event.calendar_id) ?? '',title,start});
       if (results.length>limit) break;

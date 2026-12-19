@@ -14,14 +14,17 @@ export type Milestone = {
 };
 export const isClosed = (stage:DirectoryCard['stage']) => stage==='Project Complete' || stage==='Closed Lost';
 export const searchText = (value:string) => value.normalize('NFD').replace(/\p{Diacritic}/gu,'').trim().toLowerCase();
+export const clientIdSearchKey = (value:string) => value.trim().toLowerCase().replace(/^asb_(?=[0-9]*$)/,'asb-');
 
 export function filterCards(cards:DirectoryCard[],query:string,stage:string,calendar:string,owner:string) {
   const search=searchText(query);
+  const idQuery=clientIdSearchKey(query);
   return cards.filter(card=>
     (stage==='all' || (stage==='active' && !isClosed(card.stage)) || (card.stage!==null && projectStage(card.stage)===stage))
     && (!calendar || card.visits.some(visit=>visit.calendar_id===calendar))
     && (!owner || (owner==='unassigned' ? !card.owner : card.owner===owner))
-    && [card.isb,card.name,card.address].some(value=>searchText(value).includes(search)));
+    && (clientIdSearchKey(card.isb).includes(idQuery)
+      || [card.name,card.address].some(value=>searchText(value).includes(search))));
 }
 
 export const appointmentTime = (value:string) => Date.parse(value.length===10?value+'T00:00:00+08:00':value);

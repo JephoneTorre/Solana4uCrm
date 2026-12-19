@@ -76,7 +76,7 @@ function ClientPicker({clients,directoryError,selected,onSelect}:{
     </button>
     <div id={`${id}-options`} className={styles.pickerOptions} hidden={!open}>
       {open && <>
-        <input ref={search} type="search" aria-label="Search clients" placeholder="Name, ISB ID or site address" value={query}
+        <input ref={search} type="search" aria-label="Search clients" placeholder="Name, client ID or site address" value={query}
           onChange={event=>{event.stopPropagation();setQuery(event.target.value);}}
           onKeyDown={event=>{
             if (event.key==='Enter') event.preventDefault();

@@ -55,6 +55,9 @@ export async function demoDatabase() {
       ['enum:Project Complete','supabase/migrations/202612160025_project_stages.sql'],
       ['public.project_workflow(text,jsonb)','supabase/migrations/202612160026_project_workflow.sql'],
       ['public.project_workflow_before_progress_changes(text,jsonb)','supabase/migrations/202612170027_project_progress.sql'],
+      ['public.canonical_asb_id(text)','supabase/migrations/202612170028_asb_client_ids.sql'],
+      ['public.prevent_duplicate_inquiry()','supabase/migrations/202612170029_duplicate_inquiries.sql'],
+      ['public.crm_write_before_inquiry_directory(text,jsonb)','supabase/migrations/202612170030_inquiry_directory_duplicates.sql'],
       ['public.seed_demo_calendars()','demo/calendars.sql'],
     ];
     for(const [signature,file] of upgrades) {

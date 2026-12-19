@@ -114,7 +114,7 @@ test('an imported Teamsup client exposes the phone number in its description',as
   const {id}=await created.json();
   if (info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();
   await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Clients',exact:true}).click();
-  await page.getByRole('searchbox',{name:'Search clients by ISB ID, name or location'}).fill(isb);
+  await page.getByRole('searchbox',{name:'Search clients by ID, name or location'}).fill(isb);
   await page.getByRole('button',{name,exact:true}).click();
   const phone=page.getByRole('link',{name:'Call 0917 000-1042',exact:true});
   await expect(phone).toBeVisible();
@@ -144,7 +144,7 @@ test('Clients keeps ISB search and filters when returning from the progress trac
   await stage.selectOption('active');
   await expect(cards.getByRole('button',{name:'Cecilia Tan',exact:true})).toBeVisible();
   await stage.selectOption('Contract Signing');
-  const search=page.getByRole('searchbox',{name:'Search clients by ISB ID, name or location'});
+  const search=page.getByRole('searchbox',{name:'Search clients by ID, name or location'});
   await search.fill('isb-1021');
   await expect(cards.getByRole('listitem')).toHaveCount(1);
   await cards.getByRole('button',{name:'Cecilia Tan',exact:true}).click();
@@ -642,6 +642,21 @@ test('dispatch creates from a Wednesday JESSA slot and reschedules the same Team
   await expect(edit).toBeVisible();
 });
 
+test('intake blocks a client already in the imported directory',async ({page})=>{
+  await page.route(url=>url.pathname==='/api/clients',route=>route.fulfill({json:{calendars:[],cards:[{
+    id:null,isb:'ISB_1068',name:'DUPLICATE TEST CLIENT',address:'Iloilo City',owner:null,next_action:'',stage:null,visits:[],
+  }]}}));
+  await login(page);
+  await page.getByRole('button',{name:'New inquiry',exact:true}).click();
+  const intake=page.getByRole('dialog',{name:'New inquiry'});
+  await intake.getByLabel('Client name').fill('Duplicate Test Client');
+  await expect(intake.getByRole('alert')).toContainText('A client with this name already exists (ISB_1068).');
+  await expect(intake.getByRole('button',{name:'Save for inbox review'})).toBeDisabled();
+  await intake.getByLabel('Assigned client ID').fill('ISB-1068');
+  await expect(intake.getByRole('alert')).toHaveText('A client with this name and ID already exists (ISB_1068).');
+  await expect(intake.getByRole('button',{name:'Create new lead'})).toBeDisabled();
+});
+
 test('staff can review intake with an attachment, assign work, book a visit and download',async ({page},info)=>{
   const phone=info.project.name==='phone';
   const filename=info.project.name+'-bill.txt';
@@ -667,7 +682,7 @@ test('staff can review intake with an attachment, assign work, book a visit and 
   await page.getByRole('button',{name:'List',exact:true}).click();
   await page.getByRole('combobox',{name:'Stage',exact:true}).selectOption('Inquiry');
   await expect(page.getByRole('button',{name:'Elena Ramos',exact:true})).toBeVisible();
-  await page.getByRole('searchbox',{name:'Search clients by ISB ID, name or location'}).fill('Pavia');
+  await page.getByRole('searchbox',{name:'Search clients by ID, name or location'}).fill('Pavia');
   await expect(page.getByRole('heading',{name:'Clients',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Elena Ramos',exact:true})).toBeVisible();
 
@@ -683,6 +698,14 @@ test('staff can review intake with an attachment, assign work, book a visit and 
   expect(reviewBox).toBeTruthy();
   if(phone) expect(reviewBox!.y).toBeGreaterThan(sourceBox!.y);
   else expect(reviewBox!.x).toBeGreaterThan(sourceBox!.x);
+  await expect(intake.getByRole('alert')).toContainText('A client with this name already exists (ISB-1042).');
+  await expect(intake.getByRole('button',{name:'Save for inbox review'})).toBeDisabled();
+  await intake.getByLabel('Assigned client ID').fill('isb_1042');
+  await expect(intake.getByRole('alert')).toHaveText('A client with this name and ID already exists (ISB-1042).');
+  await expect(intake.getByRole('button',{name:'Link to existing client'})).toBeDisabled();
+  const inquiryName=phone?'Elena Ramos Santos':'Elena Ramos Reyes';
+  await intake.getByLabel('Assigned client ID').fill('');
+  await intake.getByLabel('Client name').fill(inquiryName);
   await intake.getByLabel('Attachments',{exact:true}).setInputFiles({name:filename,mimeType:'text/plain',buffer:Buffer.from('Demo electricity bill')});
   await intake.getByLabel('I verified the inquiry details.').check();
   await intake.getByRole('button',{name:'Save for inbox review'}).click();
@@ -690,11 +713,21 @@ test('staff can review intake with an attachment, assign work, book a visit and 
   await page.getByRole('button',{name:'Review inquiry',exact:true}).click();
   const review=page.getByRole('dialog',{name:'Review inquiry'});
   await expect(review.getByRole('link',{name:filename})).toBeVisible();
-  await review.getByRole('button',{name:/ISB-1042.*Elena Ramos/}).click();
+  await review.getByLabel('Assigned client ID').fill('ISB-1042');
   await review.getByLabel('I verified the inquiry details.').check();
   await review.getByRole('button',{name:'Link to existing client'}).click();
   await expect(page.getByRole('heading',{name:'Elena Ramos',exact:true})).toBeVisible();
   await expect(page.locator('.client-heading').getByText('ISB-1042')).toBeVisible();
+
+  await page.getByRole('button',{name:'New inquiry',exact:true}).click();
+  await intake.getByLabel('Client name').fill(inquiryName.toUpperCase());
+  await intake.getByLabel('Assigned client ID').fill('isb-1042');
+  await expect(intake.getByRole('alert')).toHaveText('An inquiry with this client name and ID already exists.');
+  await expect(intake.getByRole('button',{name:'Link to existing client'})).toBeDisabled();
+  await intake.getByLabel('Assigned client ID').fill('ISB-1039');
+  await expect(intake.getByRole('alert')).toHaveCount(0);
+  await expect(intake.getByRole('button',{name:'Link to existing client'})).toBeEnabled();
+  await intake.getByRole('button',{name:'Close dialog'}).click();
 
   await page.getByRole('button',{name:'Add task',exact:true}).click();
   const task=page.getByRole('dialog',{name:'Add task'});

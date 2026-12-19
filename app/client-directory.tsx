@@ -27,7 +27,7 @@ export function clientColorStyle(isb:string):CSSProperties {
 
 export function DirectoryCards({cards,person,open,filtered}:{cards:DirectoryCard[];person:(id:string|null)=>string;open:(card:DirectoryCard)=>void;filtered:boolean}) {
   if (!cards.length) return <div className="panel directory-empty"><Empty>
-    {filtered?'No clients match these filters.':'No ISB clients are available in your CRM records or imported calendars.'}
+    {filtered?'No clients match these filters.':'No clients are available in your CRM records or imported calendars.'}
   </Empty></div>;
   return <ul className="directory-grid" aria-label="Client records">{cards.map(card=>{
     const upcoming=nextVisit(card.visits);

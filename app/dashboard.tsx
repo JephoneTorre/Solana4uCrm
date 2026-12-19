@@ -6,7 +6,7 @@ import {api,write,Field,RecordForm,ClientForm,EmployeeForm,FileForm,IntakeForm,P
 import {CalendarSetup,CalendarWorkspace} from './calendar-workspace';
 import {ActivityRows,Brand,ClientList,Dialog,Empty,FileRows,MonthCalendar,Section,Stage,TaskRows,VisitRows,cityOf,dateLabel,dayOf,dueOf} from './workspace-ui';
 import {ClientProgress,ClientTeamupDetails,DirectoryCards,DirectoryVisits,clientColorStyle,nextAction} from './client-directory';
-import {filterCards,isClosed,searchText,type Directory} from '../lib/client-directory';
+import {clientIdSearchKey,filterCards,isClosed,searchText,type Directory} from '../lib/client-directory';
 import {ClientAssessmentFiles,ClientAssessments} from './client-assessments';
 import {ClientDriveStatus} from './client-drive-status';
 import {BrowserCall} from './browser-call';
@@ -91,7 +91,7 @@ export default function Workspace({demo}:{demo:boolean}) {
   const employeeId=session?.employee.id;
   const preferenceScope=employeeId?'solana4u:'+(session?.demo?'demo':'live')+':'+employeeId:undefined;
   const [sidebarCollapsed,setSidebarCollapsed]=useWorkspacePreference(preferenceScope && preferenceScope+':sidebar',false,isBoolean);
-  const directoryActive=screen==='Clients' || screen==='Quotations' || Boolean(clientId || selectedIsb);
+  const directoryActive=screen==='Clients' || screen==='Quotations' || editor?.kind==='intake' || Boolean(clientId || selectedIsb);
   useEffect(()=>{
     if (!employeeId || !directoryActive) return;
     let active=true;
@@ -173,7 +173,8 @@ export default function Workspace({demo}:{demo:boolean}) {
   const dueToday=myTasks.filter(task=>dueOf(task)===today);
   const todayVisits=data.visits.filter(visit=>visit.status==='Scheduled' && dayOf(visit.starts_at)===today);
   const activeProjects=data.clients.filter(card=>!isClosed(card.stage));
-  const searchResults=data.clients.filter(card=>[card.name,card.isb,card.address].some(value=>searchText(value).includes(searchText(query))));
+  const searchResults=data.clients.filter(card=>clientIdSearchKey(card.isb).includes(clientIdSearchKey(query))
+    || [card.name,card.address].some(value=>searchText(value).includes(searchText(query))));
   const filtered=searchResults.filter(card=>(!stage || projectStage(card.stage)===stage) && (!owner || card.owner===owner));
   const directoryResults=filterCards(directory?.cards ?? [],query,directoryStage,directoryCalendar,directoryOwner);
   const directoryFiltered=Boolean(query.trim() || directoryStage!=='all' || directoryCalendar || directoryOwner);
@@ -235,7 +236,7 @@ export default function Workspace({demo}:{demo:boolean}) {
         <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={()=>setNavOpen(true)}><Menu size={21}/></button>
         <div className="mobile-brand"><Brand compact/></div>
         <form role="search" className="global-search" onSubmit={event=>{event.preventDefault();setStage('');setOwner('');navigate('Clients');}}>
-          <Search size={18} aria-hidden/><input type="search" aria-label="Search clients by ISB ID, name or location" placeholder="Search ISB ID, client name or location" value={query}
+          <Search size={18} aria-hidden/><input type="search" aria-label="Search clients by ID, name or location" placeholder="Search ISB, ASB, name or location" value={query}
             onChange={event=>{setQuery(event.target.value);setStage('');setOwner('');navigate('Clients');}}/>
         </form>
         {!isEngineer && <button className="primary header-action" onClick={()=>setEditor({kind:'intake'})}><Plus size={18}/>New inquiry</button>}
@@ -305,7 +306,7 @@ export default function Workspace({demo}:{demo:boolean}) {
               </li>)}</ul>:<Empty>No inquiries linked.</Empty>}</Section>}
           </div>}
           {tab==='Tasks' && <Section title="Client tasks">{showTasks(data.tasks.filter(item=>item.client_id===current.id),false)}</Section>}
-          {tab==='Visits' && <>{currentVisits.some(visit=>visit.inferred) && <Section title="Visits matched by ISB">
+          {tab==='Visits' && <>{currentVisits.some(visit=>visit.inferred) && <Section title="Visits matched by client ID">
             <DirectoryVisits visits={currentVisits.filter(visit=>visit.inferred)} open={openTeamupEvent}/></Section>}
             <CalendarWorkspace key={current.id} clients={data.clients} client={current} onChange={()=>void refresh()} legacy={mirrored=>
             <Section title="Teamup visits" action={canManageLegacy &&
@@ -338,7 +339,7 @@ export default function Workspace({demo}:{demo:boolean}) {
         </>:<>
           <header className="page-head"><div><h1>{screen}</h1><p>{
             screen==='Dashboard'?dateLabel(today)+' · Philippine time':screen==='Pipeline'?'Track client projects from inquiry to final turnover.':
-            screen==='Inbox Review'?'Review inquiries and match them to client records.':screen==='Clients'?'Browse the ISB client inventory.':
+            screen==='Inbox Review'?'Review inquiries and match them to client records.':screen==='Clients'?'Browse clients and imported calendar records.':
             screen==='Quotations'?'Calculate package costs and generate a quotation draft.':
             screen==='Net Metering'?'Track applications, collect client paperwork, and coordinate team handoffs.':
             screen==='My Tasks'?'Work assigned to '+employee.name+'.':screen==='Visits'?'Visit agenda · Philippine time':
@@ -473,7 +474,7 @@ export default function Workspace({demo}:{demo:boolean}) {
       </>}
     </Dialog>}
     {editor && <Dialog title={labels[editor.kind]} kind={editor.kind==='intake'?'intake':'editor'} close={()=>setEditor(undefined)}>
-      {editor.kind==='intake' && <IntakeForm demo={demo} clients={data.clients} review={editor.review} files={data.files} onSave={async inquiry=>{
+      {editor.kind==='intake' && <IntakeForm demo={demo} clients={data.clients} directoryCards={directory?.cards} inquiries={data.inquiries} review={editor.review} files={data.files} onSave={async inquiry=>{
         if(inquiry.client_id) open(inquiry.client_id);else navigate('Inbox Review');
         await done(inquiry.client_id?'Inquiry linked to client.':'Inquiry saved for review.');
       }}/>}

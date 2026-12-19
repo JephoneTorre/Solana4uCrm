@@ -28,10 +28,12 @@ test('field inventory omits descriptions and attaches files to their approved IS
     await tx.exec('set local role authenticated');
     return (await tx.query(sql,args)).rows;
   });
+  const saveInquiry=async input=>(await as(office,"select crm_write('inquiry',$1) as result",[input]))[0].result;
   for (const [id,title,calendar] of [
     [linked,'ISB_1042_ELENA RAMOS','general'],
     [imported,'**EXP**BL**ISB_1030_ATTY ANDRE PALACIOS**NESS','general'],
     [denied,'ISB_1099_HIDDEN CLIENT','commercial'],
+    ['30000000-0000-4000-8000-000000000005','ISB_1068_DUPLICATE TEST CLIENT','general'],
   ]) {
     await db.query(`insert into calendar_events(id,calendar_id,teamup_id,details)
       values($1,$2,$3,$4)`,[id,calendar,id,{
@@ -47,6 +49,10 @@ test('field inventory omits descriptions and attaches files to their approved IS
   assert.ok(cards.some(value=>value.client_id && !value.starts));
   assert.ok(!cards.some(value=>value.isb==='ISB_1099'));
   assert.ok(cards.every(value=>!('notes' in value) && !('contact' in value) && !('description' in value)));
+  const importedInquiry={approved:true,source:'Phone',raw_text:'',create_client:true,
+    draft:{name:'Duplicate Test Client',contact:'',address:'Iloilo City',interest:''}};
+  await assert.rejects(saveInquiry({...importedInquiry,isb:''}),/A client with this name already exists \(ISB_1068\)/);
+  await assert.rejects(saveInquiry({...importedInquiry,isb:'ISB-1068'}),/A client with this name and ID already exists \(ISB_1068\)/);
   const prepare=(id,target,event,file)=>as(id,'select field_card_file_prepare($1,$2,$3,$4,$5) as result',
     [file,target,event,'sample.pdf',7]).then(([row])=>row.result);
   await assert.rejects(prepare(engineer,null,denied,eventFile),{code:'42501'});
@@ -73,4 +79,36 @@ test('field inventory omits descriptions and attaches files to their approved IS
   const jobs=await db.query("select resource_id from integration_jobs where kind='archive' and resource_id=any($1::uuid[])",
     [[crmFile,eventFile]]);
   assert.equal(jobs.rows.length,2);
+
+  await t.test('ASB intake, Teamup imports, and Drive use the same client ID',async()=>{
+    const event='30000000-0000-4000-8000-000000000004';
+    await db.query(`insert into calendar_events(id,calendar_id,teamup_id,details) values($1::uuid,'general',$1::uuid::text,$2)`,[event,{
+      title:'**SITE**ASB_1042_ASB Client**DONE',start_dt:'2026-11-24',location:'Iloilo City',all_day:true,subcalendar_ids:[1],
+    }]);
+    const directory=async()=>(await as(office,'select client_directory() as result'))[0].result.cards;
+    const before=(await directory()).find(row=>row.isb==='ASB-1042');
+    assert.equal(before.id,null);
+    assert.equal(before.name,'ASB Client');
+    assert.equal(before.visits[0].id,event);
+
+    const inquiry={approved:true,source:'Phone',raw_text:'',isb:'asb_1042',create_client:true,
+      draft:{name:'ASB Client',contact:'',address:'Iloilo City',interest:''}};
+    await assert.rejects(saveInquiry(inquiry),/A client with this name and ID already exists \(ASB-1042\)/);
+    inquiry.draft.name='ASB Site Contact';
+    const created=await saveInquiry(inquiry);
+    const clientRows=await db.query('select id,isb from clients where id=(select client_id from inquiries where id=$1)',[created]);
+    const [asbClient]=clientRows.rows;
+    assert.equal(asbClient.isb,'ASB-1042');
+    const followUp={...inquiry,isb:'ASB-1042',matched_client:asbClient.id,create_client:false};
+    await assert.rejects(saveInquiry(followUp),/A client with this name and ID already exists/);
+    await saveInquiry({...followUp,draft:{...inquiry.draft,name:'Another contact'}});
+    const after=await directory();
+    assert.deepEqual(after.filter(row=>row.isb==='ASB-1042').map(row=>row.id),[asbClient.id]);
+    assert.equal(after.find(row=>row.id===asbClient.id).visits[0].id,event);
+    assert.equal(after.find(row=>row.isb==='ISB-1042').id,client);
+    const mobile=(await as(engineer,'select field_client_directory() as cards'))[0].cards;
+    assert.deepEqual(mobile.filter(row=>row.isb==='ASB-1042').map(row=>row.client_id),[asbClient.id]);
+    const drive=(await db.query('select state from client_drive_jobs where client_id=$1 and file_id is null',[asbClient.id])).rows;
+    assert.deepEqual(drive,[{state:'Pending'}]);
+  });
 });

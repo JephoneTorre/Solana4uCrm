@@ -80,7 +80,7 @@ export function NetMeteringWorkspace({clients,employees,files,canAssign,initialC
 
   return <>
     <div className={styles.toolbar}>
-      <Field title="Search applications"><input type="search" placeholder="Name, ISB ID or site address" value={query} onChange={event=>setQuery(event.target.value)}/></Field>
+      <Field title="Search applications"><input type="search" placeholder="Name, client ID or site address" value={query} onChange={event=>setQuery(event.target.value)}/></Field>
       <p className="muted">New cards open when a client chooses net metering at contract signing.</p>
     </div>
     <p className={styles.status} role="status">{message}</p>

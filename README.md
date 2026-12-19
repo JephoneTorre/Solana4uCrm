@@ -1,6 +1,6 @@
 # Solana4U CRM
 
-An internal CRM for solar sales, dispatch and field work across Panay and Guimaras. The lead pipeline runs from Inquiry through Site Assessment, Proposal, Follow-up and Follow-up Visit to Closed Won or Closed Lost. One client card represents each assigned ISB ID.
+An internal CRM for solar sales, dispatch and field work across Panay and Guimaras. The lead pipeline runs from Inquiry through Site Assessment, Proposal, Follow-up and Follow-up Visit to Closed Won or Closed Lost. Each client card uses one assigned ID, either ISB or ASB.
 
 ## Run the demo
 
@@ -55,7 +55,7 @@ returning id,email,role;
 
 ```sql
 insert into public.crm_settings(singleton,isb_pattern,teamup_calendars)
-values(true,'ISB-[0-9]+',array[111111,222222])
+values(true,'(ISB|ASB)-[0-9]+',array[111111,222222])
 on conflict(singleton) do update
 set isb_pattern=excluded.isb_pattern,teamup_calendars=excluded.teamup_calendars;
 ```

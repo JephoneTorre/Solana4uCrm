@@ -1,6 +1,7 @@
 'use client';
 import {useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {Paperclip,Sparkles} from 'lucide-react';
+import type {DirectoryCard} from '../lib/client-directory';
 import {draftFields,demoMessage,emptyDraft,localVisit,sources,roles,taskStatuses,proposalStatuses,visitKinds,
   type Calendar,type Draft,type Client,type ClientFile,type Employee,type Inquiry,type Proposal,type Task,type Visit} from '../lib/model';
 
@@ -75,7 +76,12 @@ export async function uploadFile(file:File,target:UploadTarget,existing:UploadPr
   remember({...upload,uploaded:true,done:true});
 }
 
-export function IntakeForm({clients,review,demo,files,onSave}:Readonly<{clients:Client[];review?:Inquiry;demo:boolean;files:ClientFile[];onSave:(result:InquiryResult)=>Promise<void>}>) {
+const inquiryNameKey = (value:string) => value.trim().replace(/\s+/g,' ').toLowerCase();
+const inquiryIdKey = (value:string) => value.trim().toLowerCase().replace(/^(isb|asb)[ _-]+(?=[0-9]+$)/,'$1-');
+
+export function IntakeForm({clients,directoryCards,inquiries,review,demo,files,onSave}:Readonly<{
+  clients:Client[];directoryCards?:DirectoryCard[];inquiries:Inquiry[];review?:Inquiry;demo:boolean;files:ClientFile[];onSave:(result:InquiryResult)=>Promise<void>;
+}>) {
   const [source,setSource] = useState<Inquiry['source']>(review?.source ?? 'Messenger');
   const [raw,setRaw] = useState(review?.raw_text ?? '');
   const [draft,setDraft] = useState<Draft>(review?.draft ?? emptyDraft);
@@ -89,9 +95,16 @@ export function IntakeForm({clients,review,demo,files,onSave}:Readonly<{clients:
   const saved=useRef<InquiryResult>(undefined);
   const [submitted,setSubmitted]=useState(false);
   const [saving,setSaving]=useState(false);
-  const match = clients.find(client=>client.isb.toLowerCase()===isb.trim().toLowerCase());
-  const possible = !match && isb.trim().length>=2 ? clients.filter(client=>client.isb.toLowerCase().includes(isb.trim().toLowerCase())).slice(0,4)
-    : !match && draft.name.trim().length>=3 ? clients.filter(client=>client.name.toLowerCase().includes(draft.name.trim().toLowerCase())).slice(0,4) : [];
+  const idQuery=inquiryIdKey(isb);
+  const match = clients.find(client=>inquiryIdKey(client.isb)===idQuery);
+  const nameKey = inquiryNameKey(draft.name);
+  const records=[...clients,...(directoryCards ?? []).filter(card=>!card.id)];
+  const existing = !submitted && !!nameKey && records.find(card=>(!review || !card.id) && inquiryNameKey(card.name)===nameKey
+    && (!idQuery || inquiryIdKey(card.isb)===idQuery));
+  const duplicate = !submitted && !!match && !!nameKey && inquiries.some(inquiry=>
+    inquiry.id!==review?.id && inquiry.client_id===match.id && inquiryNameKey(inquiry.draft.name)===nameKey);
+  const possible = !match && idQuery.length>=2 ? records.filter(card=>inquiryIdKey(card.isb).includes(idQuery)).slice(0,4)
+    : !match && nameKey.length>=3 ? records.filter(card=>inquiryNameKey(card.name).includes(nameKey)).slice(0,4) : [];
   function choose(value:string) {setIsb(value);setApproved(false);}
   async function extract() {
     setExtracting(true);setExtractionError('');
@@ -121,12 +134,13 @@ export function IntakeForm({clients,review,demo,files,onSave}:Readonly<{clients:
       <p className="muted">Up to 25 MB per file. Attachments are saved with the inquiry.</p>
     </section>
     <section className="intake-pane" aria-label="Review inquiry details"><h3>Review inquiry details</h3>
-      <RecordForm label={submitted?'Retry attachments':match?'Link to existing client':isb.trim()?'Create new lead':'Save for inbox review'} disabled={extracting} submit={async form=>{
+      <RecordForm label={submitted?'Retry attachments':match?'Link to existing client':isb.trim()?'Create new lead':'Save for inbox review'} disabled={extracting || !!existing || duplicate} submit={async form=>{
+        if(existing || duplicate) return;
         attachments.forEach(validateFile);
         setSaving(true);
         try {
           if(!saved.current) {
-            saved.current=await api<InquiryResult>('write',{op:'inquiry',id:review?.id,source,raw_text:source==='Messenger'?raw:'',draft,isb:isb.trim(),
+            saved.current=await api<InquiryResult>('write',{op:'inquiry',id:review?.id,source,raw_text:source==='Messenger'?raw:'',draft,isb:match?.isb ?? isb.trim(),
               matched_client:match?.id ?? null,create_client:form.get('create_client')==='on',approved});
             setSubmitted(true);
           }
@@ -142,13 +156,17 @@ export function IntakeForm({clients,review,demo,files,onSave}:Readonly<{clients:
               :<input value={draft[key]} data-review={!!hint} readOnly={submitted} onChange={event=>update(key,event.target.value)}/>}
           </Field>;
         })}
-        <Field title="Assigned ISB ID" wide><input value={isb} maxLength={64} required={!!review} readOnly={submitted}
-          placeholder={demo?'e.g. ISB-1042':'Enter the assigned ISB ID when available'} onChange={event=>choose(event.target.value)}/></Field>
+        <Field title="Assigned client ID (ISB or ASB)" wide><input value={isb} maxLength={64} required={!!review} readOnly={submitted}
+          placeholder="e.g. ISB-1042 or ASB-1030" onChange={event=>choose(event.target.value)}/></Field>
         {!!possible.length && <div className="possible potential-matches wide"><strong>Possible matches</strong>
-          {possible.map(card=><button type="button" key={card.id} disabled={submitted} onClick={()=>choose(card.isb)}>{card.isb} · {card.name} · {card.address}</button>)}</div>}
+          {possible.map(card=><button type="button" key={card.id ?? card.isb} disabled={submitted} onClick={()=>choose(card.isb)}>{card.isb} · {card.name} · {card.address}</button>)}</div>}
         {match && <p className="notice wide">Matched client <strong>{match.name}</strong> · {match.isb} · {match.address}</p>}
-        {!match && !!isb.trim() && <label className="wide checkbox"><input type="checkbox" required={!submitted} name="create_client" key={isb} disabled={submitted}/>This ISB ID was assigned to a new client.</label>}
-        {!isb.trim() && <p className="muted wide">An inquiry without an assigned ISB ID stays in Inbox Review.</p>}
+        {existing ? <p className="notice error wide" role="alert">{idQuery
+          ? `A client with this name and ID already exists (${existing.isb}).`
+          : `A client with this name already exists (${existing.isb}). Verify the assigned client ID before saving.`}</p>
+          : duplicate && <p className="notice error wide" role="alert">An inquiry with this client name and ID already exists.</p>}
+        {!existing && !match && !!isb.trim() && <label className="wide checkbox"><input type="checkbox" required={!submitted} name="create_client" key={isb} disabled={submitted}/>This ID was assigned to a new client.</label>}
+        {!existing && !isb.trim() && <p className="muted wide">An inquiry without an assigned client ID stays in Inbox Review.</p>}
         <label className="wide checkbox"><input type="checkbox" required={!submitted} checked={approved} disabled={submitted} onChange={event=>setApproved(event.target.checked)}/>I verified the inquiry details.</label>
         {submitted && <p className="muted wide">Inquiry saved. You can retry any remaining attachments.</p>}
       </RecordForm>
