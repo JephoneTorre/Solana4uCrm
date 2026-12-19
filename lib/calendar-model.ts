@@ -71,6 +71,7 @@ export type CalendarSnapshot = {connections:CalendarConnection[];events:Calendar
   sync_activity?:Record<string,CalendarSyncActivity>;worker_configuration_error?:string};
 export type CalendarSearchResult = {id:string;calendar_id:string;calendar_name:string;title:string;start:string};
 export type TeamupSubcalendar = {id:number;name:string;color?:string;readonly?:boolean};
+export const isTeamupFollowUpCall = (name:string) => /^IS[\s\p{Pd}]+FOLLOW[\s\p{Pd}]+UP[\s\p{Pd}]+CALL$/iu.test(name.trim());
 export type InchargeField = {min:number;max:number;options:{id:string;name:string;active:boolean;color?:string;emoji?:string}[]};
 export type TeamupImage = {src:string;alt:string};
 export type CalendarComment = {id:string;body:string;actor:string;created_at:string};

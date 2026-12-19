@@ -58,6 +58,9 @@ export async function demoDatabase() {
       ['public.canonical_asb_id(text)','supabase/migrations/202612170028_asb_client_ids.sql'],
       ['public.prevent_duplicate_inquiry()','supabase/migrations/202612170029_duplicate_inquiries.sql'],
       ['public.crm_write_before_inquiry_directory(text,jsonb)','supabase/migrations/202612170030_inquiry_directory_duplicates.sql'],
+      ['public.start_imported_project(text,text,public.lead_stage,boolean)','supabase/migrations/202612170031_start_imported_project.sql'],
+      ['public.sync_teamup_follow_up(text,integer[])','supabase/migrations/202612170032_teamup_follow_up_progress.sql'],
+      ['public.sync_residential_follow_up(text,integer[])','supabase/migrations/202612170033_all_teamup_follow_up_calendars.sql'],
       ['public.seed_demo_calendars()','demo/calendars.sql'],
     ];
     for(const [signature,file] of upgrades) {
@@ -134,6 +137,8 @@ const bindings:Record<string,string[]> = {
   crm_snapshot:[],client_directory:[],client_progress:['target_isb'],set_client_progress:['target','stage','note'],
   net_metering_board:['target'],net_metering_write:['op','input'],
   project_workflow:['op','input'],
+  start_imported_project:['target_isb','client_name','target_stage','requested'],
+  sync_teamup_follow_up:['connection_id','follow_up_ids'],
   set_field_engineer:['target','enabled'],
   crm_write:['op','p'],finalize_file:['target','employee'], claim_job:['job_kind'],
   finish_job:['job_id','token','kind_filter','outcome'], queue_teamup_delivery:['calendar_id','delivery_id','event_ids','removed_ids'],archive_object:['job_id','token'],

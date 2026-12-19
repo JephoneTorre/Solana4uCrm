@@ -2,7 +2,7 @@
 
 import {useEffect,useRef,useState,type CSSProperties,type FormEvent,type ReactNode} from 'react';
 import {ArrowRight,CalendarDays,Check,Clock3,ExternalLink,FileText,MapPin,MessageCircle,Pencil,Phone,Printer,Share2,UserRound} from 'lucide-react';
-import {calendarColorText,isResidentialDoneEvent,maxDescriptionImageBytes,maxDescriptionImages} from '../lib/calendar-model';
+import {calendarColorText,isResidentialDoneEvent,isTeamupFollowUpCall,maxDescriptionImageBytes,maxDescriptionImages} from '../lib/calendar-model';
 import type {CalendarConnection,CalendarDetails,CalendarEvent,CalendarPopup,CalendarSaveResult,InchargeField,TeamupImage,TeamupSubcalendar} from '../lib/calendar-model';
 import {descriptionPhoneLinks,localVisit,manilaDay,type Client} from '../lib/model';
 import {api,Field,RecordForm,uploadFile,validateFile,type UploadProgress} from './forms';
@@ -380,10 +380,20 @@ export function CalendarEventForm({event,popup,initial,initialTime='09:00',initi
   </Dialog>;
 }
 
-export function CalendarEventSummary({popup,isb}:{popup:CalendarPopup;isb?:string}) {
+export type TeamupFollowUp = {id:string;date:string};
+
+export function CalendarEventSummary({popup,isb,onFollowUp}:{popup:CalendarPopup;isb?:string;onFollowUp?:(followUp:TeamupFollowUp|null)=>void}) {
   const {event,connection}=popup;
   const subcalendars=useSubcalendars(connection.enabled?connection.id:undefined);
   const phoneLinks=descriptionPhoneLinks(event.details.notes);
+  const confirmed=event.baseline ?? event.details;
+  const followUpDate=!event.cancelled && event.sync_status==='Synced' && event.teamup_id
+    && subcalendars?.items.some(item=>confirmed.subcalendar_ids.includes(item.id) && isTeamupFollowUpCall(item.name))
+    ? confirmed.start_dt : undefined;
+  useEffect(()=>{
+    onFollowUp?.(followUpDate?{id:event.id,date:followUpDate}:null);
+    return ()=>onFollowUp?.(null);
+  },[event.id,followUpDate,onFollowUp]);
   return <div className="event-summary">
     <p className="event-when"><Clock3 size={16} aria-hidden="true"/>{eventSpan(event.details)}</p>
     <div className="event-calendar"><CalendarDays size={16} aria-hidden="true"/><strong>{connection.name}</strong>

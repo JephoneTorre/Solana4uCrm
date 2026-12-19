@@ -2,6 +2,7 @@ export const stages = ['Inquiry','Site Assessment','Proposal','Follow-up','Follo
   'Contract Signing','Installation','System Turnover','Net Metering','Project Complete'] as const;
 export const projectStages = ['Inquiry','Site Assessment','Quotation and Follow-up','Contract Signing','Installation',
   'System Turnover','Net Metering','Project Complete','Closed Lost'] as const;
+export const importedProjectStages = ['Inquiry','Site Assessment','Proposal','Contract Signing','Installation','System Turnover','Net Metering'] as const;
 export type ProjectStage = typeof projectStages[number];
 export function projectStage(stage:typeof stages[number]):ProjectStage {
   if (stage==='Proposal' || stage==='Follow-up' || stage==='Follow-up Visit') return 'Quotation and Follow-up';

@@ -5,7 +5,7 @@ import {
   HttpError,approveEmployee,demo,demoQuery,downloadFile,employeeSession,env,liveAdmin,liveSession,mirroredProvider,rpc,
   safeEqual,setDemoSession,storedSize,writeDemoFile,type EmployeeSession
 } from '../../../lib/server';
-import {approvalSchema,extractionSchema,netMeteringSchema,passwordSignInSchema,projectWorkflowSchema,writeSchema} from '../../../lib/validation';
+import {approvalSchema,extractionSchema,netMeteringSchema,passwordSignInSchema,projectWorkflowSchema,startImportedProjectSchema,writeSchema} from '../../../lib/validation';
 import {extractDraft,processCalendarJobs,teamupCalendarId} from '../../../lib/integrations';
 import {mirrorRequest,mirrorWebhook,processMirrorJobs,requireCalendarWrites,uploadCalendarDescriptionImage} from '../../../lib/calendar-mirror';
 import {directTeamup} from '../../../lib/teamup-api';
@@ -166,6 +166,10 @@ async function route(req:Request,parts:string[]) {
   if (parts[0]==='project-workflow' && parts.length===1 && method==='POST') {
     const {op,...input}=projectWorkflowSchema.parse(await body(req));
     return json({id:await rpc<string>('project_workflow',{op,input},session)});
+  }
+  if (parts[0]==='project-workflow' && parts[1]==='start-imported' && parts.length===2 && method==='POST') {
+    const input=startImportedProjectSchema.parse(await body(req));
+    return json({id:await rpc<string>('start_imported_project',input,session)},201);
   }
   if (parts[0]==='net-metering' && parts.length===1) {
     if (method==='GET') {

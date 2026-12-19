@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {roles, stages, sources, taskStatuses, visitKinds, proposalStatuses, draftFields} from './model';
+import {roles, stages, sources, taskStatuses, visitKinds, proposalStatuses, draftFields, importedProjectStages} from './model';
 import {netMeteringStatuses,requirementStatuses} from './net-metering';
 
 const uuid = z.uuid();
@@ -63,3 +63,6 @@ export const projectWorkflowSchema = z.discriminatedUnion('op',[
     starts_at:at,ends_at:at,address:required(255)})
 ]);
 export type ProjectWorkflowAction = z.infer<typeof projectWorkflowSchema>;
+export const startImportedProjectSchema = z.object({
+  target_isb:required(64),client_name:required(200),target_stage:z.enum(importedProjectStages),requested:z.boolean().nullable()
+});

@@ -4,6 +4,7 @@ import {ArrowLeft,ArrowRight,CalendarDays,Camera,ChevronDown,ClipboardList,Colum
 import {clientBrowserPhone,clientCallHref,demoPassword,manilaDay,projectStage,projectStages,type Calendar,type Client,type Employee,type Inquiry,type Proposal,type Snapshot,type Task,type Visit} from '../lib/model';
 import {api,write,Field,RecordForm,ClientForm,EmployeeForm,FileForm,IntakeForm,ProposalForm,TaskForm,VisitForm} from './forms';
 import {CalendarSetup,CalendarWorkspace} from './calendar-workspace';
+import type {TeamupFollowUp} from './calendar-event-dialog';
 import {ActivityRows,Brand,ClientList,Dialog,Empty,FileRows,MonthCalendar,Section,Stage,TaskRows,VisitRows,cityOf,dateLabel,dayOf,dueOf} from './workspace-ui';
 import {ClientProgress,ClientTeamupDetails,DirectoryCards,DirectoryVisits,clientColorStyle,nextAction} from './client-directory';
 import {clientIdSearchKey,filterCards,isClosed,searchText,type Directory} from '../lib/client-directory';
@@ -16,7 +17,7 @@ import {NetMeteringWorkspace} from './net-metering-workspace';
 import {isBoolean,useWorkspacePreference} from './workspace-preferences';
 
 type Session = {employee:Employee;demo:boolean;calendars:Calendar[];teamupUrl:string|null;teamupCalendar:string|null;legacyCalendarManaged:boolean;browserVoiceEnabled:boolean;data:Snapshot};
-const navigation = {Dashboard:LayoutDashboard,Pipeline:Columns3,'Inbox Review':Inbox,Clients:Users,Quotations:FileText,'Net Metering':Zap,'My Tasks':ClipboardList,Visits:MapPin,Calendars:CalendarDays,Settings};
+const navigation = {Dashboard:LayoutDashboard,Clients:Users,Pipeline:Columns3,'Inbox Review':Inbox,Quotations:FileText,'Net Metering':Zap,'My Tasks':ClipboardList,Visits:MapPin,Calendars:CalendarDays,Settings};
 type Screen = keyof typeof navigation;
 type ClientTab = 'Overview'|'Progress'|'Tasks'|'Visits'|'Assessments'|'Files'|'Activity';
 type Editor = {kind:'intake';review?:Inquiry}|{kind:'client'|'file';client:Client}|{kind:'pick-task'|'employee'}|{kind:'pick-visit';day?:string}|
@@ -61,6 +62,7 @@ export default function Workspace({demo}:{demo:boolean}) {
   const [directoryCalendar,setDirectoryCalendar]=useState('');
   const [directoryOwner,setDirectoryOwner]=useState('');
   const [selectedIsb,setSelectedIsb]=useState<string>();
+  const [importedFollowUp,setImportedFollowUp]=useState<TeamupFollowUp|null>(null);
   const [directory,setDirectory]=useState<Directory>();
   const [directoryError,setDirectoryError]=useState('');
   const [directoryVersion,setDirectoryVersion]=useState(0);
@@ -111,6 +113,11 @@ export default function Workspace({demo}:{demo:boolean}) {
     const timer=window.setInterval(load,15000);
     return ()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',load);};
   },[directoryActive,employeeId,directoryVersion]);
+  const trackedStage=clientId?session?.data.clients.find(client=>client.id===clientId)?.stage:undefined;
+  const latestTrackedStage=clientId?directory?.cards.find(card=>card.id===clientId)?.stage:undefined;
+  useEffect(()=>{
+    if (tab==='Progress' && trackedStage && latestTrackedStage && trackedStage!==latestTrackedStage) void refresh();
+  },[tab,trackedStage,latestTrackedStage,refresh]);
   useEffect(()=>{
     if (!employeeId || (!clientId && screen!=='Visits') || (clientId && !['Visits','Progress','Activity'].includes(tab))) return;
     let active=true;
@@ -160,11 +167,12 @@ export default function Workspace({demo}:{demo:boolean}) {
   const byClient=(id:string)=>data.clients.find(card=>card.id===id);
   const selectedCard=selectedIsb ? directory?.cards.find(card=>card.isb.toLowerCase()===selectedIsb) : undefined;
   const current=clientId?byClient(clientId):selectedCard?.id?byClient(selectedCard.id):undefined;
-  const currentFiles=data.files.filter(file=>file.client_id===current?.id);
   const callHref=current && clientCallHref(current.contact);
   const browserPhone=session.browserVoiceEnabled && current && clientBrowserPhone(current.contact);
   const imported=selectedCard && !selectedCard.id ? selectedCard : undefined;
   const currentVisits=directory?.cards.find(card=>card.id===current?.id)?.visits ?? [];
+  const currentFiles=current ? data.files.filter(file=>file.client_id===current.id ||
+    (!file.client_id && file.calendar_event_id && currentVisits.some(visit=>visit.id===file.calendar_event_id))) : [];
   const legacyVisitIds=new Set(data.visits.map(visit=>visit.id));
   const person=(id:string|null)=>data.employees.find(item=>item.id===id)?.name ?? 'Unassigned';
   const myTasks=data.tasks.filter(task=>task.assignee===employee.id && task.status!=='Done');
@@ -329,10 +337,14 @@ export default function Workspace({demo}:{demo:boolean}) {
             <div><small>Assigned to</small><strong>Unassigned</strong></div>
             <div className="grow"><small>Next action</small><strong>{nextAction(imported)}</strong></div>
           </section>
-          <ClientTeamupDetails key={'teamup-'+imported.isb} visits={imported.visits} open={openTeamupEvent}/>
+          <ClientTeamupDetails key={'teamup-'+imported.isb} visits={imported.visits} open={openTeamupEvent} onFollowUp={setImportedFollowUp}/>
           <nav className="client-tabs" aria-label="Client sections">{(['Progress','Visits','Tasks','Files'] as const).map(item=>
             <button key={item} aria-current={tab===item?'page':undefined} onClick={()=>setTab(item)}>{item}</button>)}</nav>
-          {tab==='Progress' && <ClientProgress key={imported.isb} isb={imported.isb} stage={null} visits={imported.visits} canEdit={false} onSave={refresh}/>}
+          {tab==='Progress' && <ClientProgress key={imported.isb} isb={imported.isb} stage={null} visits={imported.visits} canEdit={false} onSave={refresh} followUp={importedFollowUp}
+            importedProject={isEngineer?undefined:{name:imported.name,onStart:async id=>{
+              await done('Project tracking started.');
+              open(id,'Progress');
+            }}}/>}
           {tab==='Visits' && <Section title="Teamup visits"><DirectoryVisits visits={imported.visits} open={openTeamupEvent}/></Section>}
           {tab==='Tasks' && <Section title="Client tasks"><Empty>No client tasks yet.</Empty></Section>}
           {tab==='Files' && <Section title="Client files"><FileRows files={data.files.filter(file=>!file.client_id && file.calendar_event_id && imported.visits.some(visit=>visit.id===file.calendar_event_id))} person={person}/></Section>}

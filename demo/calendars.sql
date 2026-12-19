@@ -4,7 +4,8 @@ create table public.demo_calendar_teamup (
   changed_at timestamptz not null default now(),primary key(calendar_id,event_id)
 );
 create function public.seed_demo_calendars() returns void language sql as $$
-  update public.calendar_connections set provider_id='mock'||id,enabled=true,writes_enabled=true,subcalendars=array[1,2],
+  update public.calendar_connections set provider_id='mock'||id,enabled=true,writes_enabled=true,
+    subcalendars=case id when 'residential' then array[1,2,3] when 'commercial' then array[1,2,4] else array[1,2] end,
     view_roles=array['Dispatch','Sales/Intake','Engineer']::public.employee_role[],
     edit_roles=array['Dispatch','Sales/Intake']::public.employee_role[],past_days=7,future_days=14;
   insert into public.demo_calendar_teamup(calendar_id,event_id,data)

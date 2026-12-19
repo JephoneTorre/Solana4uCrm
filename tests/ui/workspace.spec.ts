@@ -119,9 +119,48 @@ test('an imported Teamsup client exposes the phone number in its description',as
   const phone=page.getByRole('link',{name:'Call 0917 000-1042',exact:true});
   await expect(phone).toBeVisible();
   await expect(phone).toHaveAttribute('href','tel:+639170001042');
+  await expect(page.getByRole('heading',{name:'Tracking has not started'})).toBeVisible();
+  const progress=page.locator('.progress-layout');
+  await progress.screenshot({path:info.outputPath('project-progress-before-tracking.png')});
+  await page.getByRole('button',{name:'Start project tracking',exact:true}).click();
+  await expect(page.getByLabel('Client name',{exact:true})).toHaveValue(name);
+  await page.getByLabel('Current project stage').selectOption('Installation');
+  await page.getByLabel('Does the client want net metering?').selectOption('no');
+  await page.getByRole('button',{name:'Save starting stage'}).click();
+  await expect(page.locator('[aria-current="step"]')).toContainText('Installation');
+  await expect(page.getByRole('list',{name:'Project stages'}).locator('[aria-current="step"]')).toContainText('Current stage');
+  await progress.screenshot({path:info.outputPath('project-progress-active.png')});
+  await page.getByRole('button',{name:'Record installation complete',exact:true}).click();
+  await page.getByLabel('Milestone note (optional)').fill('Installation confirmed in the CRM.');
+  await page.getByRole('button',{name:'Record installation complete',exact:true}).click();
+  await expect(page.locator('[aria-current="step"]')).toContainText('System Turnover');
   await page.goto('/?calendarEvent='+id);
   await expect(page.getByRole('dialog',{name:title}).getByRole('link',{name:'Call 0917 000-1042',exact:true}))
     .toHaveAttribute('href','tel:+639170001042');
+});
+
+test('a Teamup follow-up call appears in project progress even before milestone sync',async ({page},info)=>{
+  await login(page,'dispatch@example.test');
+  const day=manilaDay(new Date(Date.now()+86400000));
+  const commercial=info.project.name==='phone';
+  const isb=commercial?'ISB_98012':'ISB_98011';
+  const name='Follow-up client '+info.project.name;
+  const created=await page.request.post('/api/calendars/event',{data:{op:'save',calendar_id:commercial?'commercial':'residential',
+    details:{title:isb+'_'+name,start_dt:day,end_dt:day,all_day:true,location:'Iloilo City',who:'Dispatch',notes:'',subcalendar_ids:[commercial?4:3]}}});
+  expect(created.ok()).toBeTruthy();
+  const progress=await page.request.get('/api/clients/progress?isb='+isb);
+  expect(await progress.json()).toEqual(expect.arrayContaining([expect.objectContaining({stage:'Proposal',source:'teamup'})]));
+  await page.route(url=>url.pathname==='/api/clients/progress',route=>route.fulfill({json:[]}));
+  if(info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Clients',exact:true}).click();
+  await page.getByRole('searchbox',{name:'Search clients by ID, name or location'}).fill(isb);
+  await page.getByRole('button',{name,exact:true}).click();
+  await expect(page.getByText('IS-FOLLOW UP CALL',{exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Follow-up stage found in Teamup'})).toBeVisible();
+  await expect(page.locator('[aria-current="step"]')).toContainText('Quotation and Follow-up');
+  await expect(page.locator('[aria-current="step"]')).toContainText('From Teamup');
+  await page.getByRole('button',{name:'Start project tracking'}).click();
+  await expect(page.getByLabel('Current project stage')).toHaveValue('Proposal');
 });
 
 test('Clients keeps ISB search and filters when returning from the progress tracker',async ({page},info)=>{

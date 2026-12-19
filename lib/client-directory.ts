@@ -10,7 +10,7 @@ export type DirectoryCard = Pick<Client,'isb'|'name'|'address'|'owner'|'next_act
 export type Directory = {calendars:{id:string;name:string}[];cards:DirectoryCard[]};
 export type Milestone = {
   date:string; employee:string|null; stage:Client['stage']|null; label:string;
-  note:string|null; visit_start:string|null;
+  note:string|null; visit_start:string|null; source?:'teamup';
 };
 export const isClosed = (stage:DirectoryCard['stage']) => stage==='Project Complete' || stage==='Closed Lost';
 export const searchText = (value:string) => value.normalize('NFD').replace(/\p{Diacritic}/gu,'').trim().toLowerCase();

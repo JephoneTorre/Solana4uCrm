@@ -1,6 +1,6 @@
 import {createHmac} from 'node:crypto';
 import {z} from 'zod';
-import {calendarIds,formatResidentialTitle,inchargeAcronym,isResidentialDoneEvent,maxDescriptionImages,type CalendarConnection,type CalendarCreateSync,type CalendarDetails,type CalendarEvent,type CalendarPopup,type CalendarSearchResult,type CalendarSnapshot,type CalendarSyncActivity,type InchargeField,type InstallationReminder,type TeamupComment,type TeamupImage} from './calendar-model';
+import {calendarIds,formatResidentialTitle,inchargeAcronym,isResidentialDoneEvent,isTeamupFollowUpCall,maxDescriptionImages,type CalendarConnection,type CalendarCreateSync,type CalendarDetails,type CalendarEvent,type CalendarPopup,type CalendarSearchResult,type CalendarSnapshot,type CalendarSyncActivity,type InchargeField,type InstallationReminder,type TeamupComment,type TeamupImage} from './calendar-model';
 import {manilaDay,roles} from './model';
 import {automation,editableExtras,html,notesHtml,plainHtml,plainNotes,teamupEvent} from './integrations';
 import {demo,demoQuery,env,HttpError,liveAdmin,rpc,safeEqual,type EmployeeSession} from './server';
@@ -89,7 +89,8 @@ async function mockTransport(connection:string,input:TransportInput):Promise<Res
     }
     case 'subcalendars': return {status:200,body:{subcalendars:connection==='general'
       ? [{id:1,name:'JESSA',color:'#775293'},{id:2,name:'Office',color:32}]
-      : [{id:1,name:'Field work'},{id:2,name:'Office'}]}};
+      : [{id:1,name:'Field work'},{id:2,name:'Office'},...(connection==='residential'?[{id:3,name:'IS-FOLLOW UP CALL'}]:[]),
+        ...(connection==='commercial'?[{id:4,name:'IS-FOLLOW UP CALL'}]:[])]}};
     case 'configuration': return {status:200,body:{configuration:{fields:{definitions:connection==='residential'?
       [{id:inchargeKey,type:'choices',active:true,type_data:{min:1,max:0,options:[
         {id:'alex',name:'Alex Reyes',active:true,color:20},{id:'nico',name:'Nico Dela Cruz',active:true,color:7},
@@ -546,6 +547,32 @@ async function inbound(job:Job) {
   }),check_deletions};
 }
 
+async function readSubcalendars(connection:CalendarConnection) {
+  const result=await transport(connection,{operation:'subcalendars'});
+  ensureSuccess(result,'subcalendars');
+  const subcalendars=z.array(z.object({id:z.number().int(),name:z.string().default(''),
+    color:z.unknown().optional().transform(teamupColor),
+    readonly:z.unknown().optional().transform(value=>value===true)})).parse(result.body?.subcalendars);
+  return subcalendars.filter(item=>connection.subcalendars.includes(item.id));
+}
+
+const followUpCatalogs=new Map<string,{configuration:string;expires:number;ids:number[]}>();
+async function syncFollowUpProgress(connection:CalendarConnection) {
+  const cached=followUpCatalogs.get(connection.id);
+  const configuration=JSON.stringify([connection.provider_id,connection.subcalendars]);
+  if (!cached || cached.configuration!==configuration || Date.now()>=cached.expires) {
+    const subcalendars=await readSubcalendars(connection);
+    const catalog={configuration,expires:Date.now()+5*60_000,
+      ids:subcalendars.filter(item=>isTeamupFollowUpCall(item.name)).map(item=>item.id)};
+    if (catalog.ids.length || !cached || cached.ids.length) {
+      await rpc('sync_teamup_follow_up',{connection_id:connection.id,follow_up_ids:catalog.ids});
+    }
+    followUpCatalogs.set(connection.id,catalog);
+    return;
+  }
+  if (cached.ids.length) await rpc('sync_teamup_follow_up',{connection_id:connection.id,follow_up_ids:cached.ids});
+}
+
 async function completeMirrorJob(job:Job) {
   let outcome;
   try {outcome=await (job.kind==='calendar-write'?write(job):inbound(job));}
@@ -570,6 +597,10 @@ async function completeMirrorJob(job:Job) {
     finished=await rpc<boolean>('finish_calendar_work',{...completion,outcome:{error:'The calendar worker could not save the Teamup events.'}});
   }
   if (!finished) throw new HttpError(503,'The calendar worker lost its job lease. The queue will retry.');
+  if (!('error' in outcome)) {
+    try {await syncFollowUpProgress(job.destination ?? job.connection);}
+    catch {console.error('Teamup follow-up progress sync failed.');}
+  }
   return 'error' in outcome?outcome:undefined;
 }
 
@@ -726,12 +757,7 @@ export async function mirrorRequest(method:string,segment:string|undefined,url:s
       {first_day:today,last_day:today,client_filter:null},session);
     const connection=snapshot.connections.find(item=>item.id===connectionId && item.enabled);
     if (!connection) throw new HttpError(404,'Calendar is unavailable.');
-    const result=await transport(connection,{operation:'subcalendars'});
-    ensureSuccess(result,'subcalendars');
-    const subcalendars=z.array(z.object({id:z.number().int(),name:z.string().default(''),
-      color:z.unknown().optional().transform(teamupColor),
-      readonly:z.unknown().optional().transform(value=>value===true)})).parse(result.body?.subcalendars);
-    return {subcalendars:subcalendars.filter(item=>connection.subcalendars.includes(item.id))};
+    return {subcalendars:await readSubcalendars(connection)};
   }
   if (method==='GET' && (!segment || segment==='sync')) {
     if (segment==='sync' && session.employee.role!=='Admin') throw new HttpError(403,'Administrator access required.');

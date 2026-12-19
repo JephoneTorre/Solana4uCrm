@@ -1,13 +1,13 @@
 'use client';
 
 import {useEffect,useId,useState,type CSSProperties} from 'react';
-import {ArrowUpRight,CalendarDays,Check,ChevronDown,ChevronUp,CircleCheck,Clock3,Ellipsis,MapPin,UserRound} from 'lucide-react';
+import {ArrowUpRight,CalendarDays,Check,ChevronDown,ChevronUp,CircleCheck,Clock3,Ellipsis,ListChecks,MapPin,UserRound} from 'lucide-react';
 import type {CalendarPopup} from '../lib/calendar-model';
 import {appointmentTime,isUpcoming,nextVisit,progressSteps,type DirectoryCard,type DirectoryVisit,type Milestone} from '../lib/client-directory';
-import {localVisit,projectStage,type Client,type Employee,type ProjectStage,type Visit} from '../lib/model';
+import {importedProjectStages,localVisit,projectStage,type Client,type Employee,type ProjectStage,type Visit} from '../lib/model';
 import type {NetMeteringApplication} from '../lib/net-metering';
 import type {ProjectWorkflowAction} from '../lib/validation';
-import {CalendarEventAttachments,CalendarEventInformation,CalendarEventSummary} from './calendar-event-dialog';
+import {CalendarEventAttachments,CalendarEventInformation,CalendarEventSummary,type TeamupFollowUp} from './calendar-event-dialog';
 import {api,Field,RecordForm} from './forms';
 import {cityOf,dateLabel,Empty,Section,Stage,timeLabel} from './workspace-ui';
 
@@ -53,7 +53,7 @@ export function DirectoryVisits({visits,open}:{visits:DirectoryVisit[];open?:(id
   </li>)}</ul>;
 }
 
-export function ClientTeamupDetails({visits,open}:{visits:DirectoryVisit[];open:(id:string)=>void}) {
+export function ClientTeamupDetails({visits,open,onFollowUp}:{visits:DirectoryVisit[];open:(id:string)=>void;onFollowUp?:(followUp:TeamupFollowUp|null)=>void}) {
   const events=visits.filter(visit=>visit.calendar_id && visit.teamup_id)
     .sort((first,second)=>appointmentTime(second.start)-appointmentTime(first.start));
   const [selected,setSelected]=useState<string>();
@@ -108,7 +108,7 @@ export function ClientTeamupDetails({visits,open}:{visits:DirectoryVisit[];open:
       </ol>
       {active?.popup && active.popup.event.details.title!==event.title && <h3>{active.popup.event.details.title}</h3>}
       {active?.popup?<>
-        <div className="event-overview"><CalendarEventSummary popup={active.popup}/></div>
+        <div className="event-overview"><CalendarEventSummary popup={active.popup} onFollowUp={onFollowUp}/></div>
         <CalendarEventInformation popup={active.popup}/>
         <CalendarEventAttachments popup={active.popup}/>
       </>:active?.error?<p className="error" role="alert">{active.error}</p>:<p className="muted" role="status">Loading Teamup event…</p>}
@@ -160,9 +160,43 @@ function SiteAssessmentAssignment({client,appointments,employees,editing,edit,on
   </div>;
 }
 
-export function ClientProgress({isb,stage,visits,client,canEdit,onSave,openNetMetering,openQuotation,employees=[],assessmentVisits=[],onAssessmentSave=onSave}:{
+function StartImportedProject({isb,name,suggestFollowUp,onStart}:{isb:string;name:string;suggestFollowUp:boolean;onStart:(id:string)=>Promise<void>}) {
+  const [editing,setEditing]=useState(false);
+  const [stage,setStage]=useState<typeof importedProjectStages[number]>('Inquiry');
+  const needsChoice=stage==='Installation' || stage==='System Turnover';
+  return <div className="progress-setup">
+    <div className="progress-setup-heading">
+      <span className="progress-setup-icon"><ListChecks size={20} aria-hidden/></span>
+      <div>
+        <h3>{editing?'Set the current stage':suggestFollowUp?'Follow-up stage found in Teamup':'Tracking has not started'}</h3>
+        <p>{editing?'Choose the stage that matches the work already done.':suggestFollowUp?'Start tracking to manage this project in the CRM.':'Set the current stage to begin tracking this client.'}</p>
+      </div>
+      {!editing && <button className="primary" type="button" onClick={()=>{setStage(suggestFollowUp?'Proposal':'Inquiry');setEditing(true);}}>Start project tracking</button>}
+    </div>
+    {editing && <RecordForm label="Save starting stage" submit={async values=>{
+      const requested=needsChoice ? values.get('requested')==='yes' : stage==='Net Metering' ? true : null;
+      const {id}=await api<{id:string}>('project-workflow/start-imported',{
+        target_isb:isb,client_name:String(values.get('client_name') ?? ''),target_stage:stage,requested,
+      });
+      await onStart(id);
+    }}>
+      <Field title="Client name"><input name="client_name" defaultValue={name} required maxLength={200}/></Field>
+      <Field title="Current project stage"><select value={stage} onChange={event=>setStage(event.target.value as typeof stage)}>
+        {importedProjectStages.map(item=><option key={item} value={item}>{projectStage(item)}</option>)}
+      </select></Field>
+      {needsChoice && <Field title="Does the client want net metering?" wide><select name="requested" required defaultValue="">
+        <option value="">Select an answer</option><option value="yes">Yes</option><option value="no">No</option>
+      </select></Field>}
+      <button className="text-link wide" type="button" onClick={()=>{setStage('Inquiry');setEditing(false);}}>Cancel</button>
+    </RecordForm>}
+  </div>;
+}
+
+export function ClientProgress({isb,stage,visits,client,canEdit,onSave,openNetMetering,openQuotation,employees=[],assessmentVisits=[],onAssessmentSave=onSave,importedProject,followUp}:{
   isb:string;stage:DirectoryCard['stage'];visits:DirectoryVisit[];client?:Client;canEdit:boolean;onSave:()=>Promise<void>;
   openNetMetering?:()=>void;openQuotation?:()=>void;employees?:Employee[];assessmentVisits?:Visit[];onAssessmentSave?:()=>Promise<void>;
+  importedProject?:{name:string;onStart:(id:string)=>Promise<void>};
+  followUp?:TeamupFollowUp|null;
 }) {
   const [milestones,setMilestones]=useState<Milestone[]>();
   const [error,setError]=useState('');
@@ -202,7 +236,14 @@ export function ClientProgress({isb,stage,visits,client,canEdit,onSave,openNetMe
   const signing=current==='Contract Signing';
   const mayAdvance=canEdit || current==='Installation' || current==='System Turnover';
   const advanceLabel=current==='Net Metering' && application?.status==='Done'?'Restore project completion':current && projectActions[current];
-  const steps=progressSteps(stage,milestones ?? [],requested);
+  const recorded=milestones ?? [];
+  const syncedFollowUp=stage===null && recorded.some(entry=>entry.source==='teamup' && entry.stage==='Proposal');
+  const visibleFollowUp=stage===null && followUp && visits.some(visit=>visit.id===followUp.id && !visit.cancelled);
+  const teamupFollowUp=syncedFollowUp || visibleFollowUp;
+  const timeline:Milestone[]=visibleFollowUp && !syncedFollowUp ? [...recorded,{
+    date:followUp.date,employee:null,stage:'Proposal',label:'Follow-up call in Teamup',note:null,visit_start:null,source:'teamup',
+  }] : recorded;
+  const steps=progressSteps(teamupFollowUp?'Proposal':stage,timeline,requested);
   const previous=steps.filter(step=>step.state==='complete').reverse();
   const mayGoBack=canEdit && previous.length>0;
   const mayClose=canEdit && requested==null && current!==null &&
@@ -213,6 +254,7 @@ export function ClientProgress({isb,stage,visits,client,canEdit,onSave,openNetMe
     !application.requirements.length && !application.reminders.length);
   return <div className="progress-layout">
     <Section title="Project progress">
+      {importedProject && <StartImportedProject isb={isb} suggestFollowUp={!!teamupFollowUp} {...importedProject}/>}
       {client && canEdit && current==='Site Assessment' && <SiteAssessmentAssignment client={client} appointments={assessmentVisits}
         employees={employees} editing={action==='assign_assessment'}
         edit={!action || action==='assign_assessment'?editing=>setAction(editing?'assign_assessment':undefined):undefined} onSave={onAssessmentSave}/>}
@@ -265,29 +307,33 @@ export function ClientProgress({isb,stage,visits,client,canEdit,onSave,openNetMe
           </details>}
         </div>}
       </div>}
-      <ol className="progress-steps">{steps.map(({label,state,milestone})=>
+      <ol className="progress-steps" aria-label="Project stages">{steps.map(({label,state,milestone})=>
         <li key={label} className={'progress-step '+state} aria-current={state==='current'?'step':undefined}>
-          <span className="progress-dot" aria-hidden>{state==='complete'?<Check size={15}/>:state==='current' && <span/>}</span>
-          <div><strong>{label}</strong><small>{state==='complete'?'Completed':state==='current'?(label==='Closed Lost' || label==='Project Complete'?'Outcome':'Current stage'):state==='skipped'?'Not reached':'Upcoming'}</small>
-            {milestone && <p className="record-meta">Entered <time dateTime={milestone.date}>{showDate(milestone.date)}</time>{milestone.employee?' · '+milestone.employee:''}{milestone.note?' · '+milestone.note:''}</p>}
+          <span className="progress-dot" aria-hidden>{state==='complete'?<Check size={13}/>:state==='current' && <span/>}</span>
+          <div className="progress-step-body"><div className="progress-step-heading"><strong>{label}</strong>
+            {state==='upcoming'?<span className="sr-only">Upcoming</span>:<small className="progress-step-status">
+              {state==='complete'?'Completed':state==='current'?(milestone?.source==='teamup'?'From Teamup':label==='Closed Lost' || label==='Project Complete'?'Outcome':'Current stage'):'Not reached'}
+            </small>}
+          </div>
+            {milestone && <p className="record-meta">{milestone.source==='teamup'?'Follow-up call · ':'Entered '}<time dateTime={milestone.date}>{showDate(milestone.date)}</time>{milestone.employee?' · '+milestone.employee:''}{milestone.note?' · '+milestone.note:''}</p>}
           </div>
         </li>)}</ol>
     </Section>
     <div className="progress-side">
       <Section title="Upcoming visits"><DirectoryVisits visits={upcoming}/></Section>
       <Section title="Recorded milestones">
-        {error?<p className="error" role="alert">{error}</p>:!milestones?<p className="muted" role="status">Loading milestones…</p>:
-          !milestones.length?<Empty>No milestones recorded.</Empty>:<ul className="record-list">{milestones.map((entry,index)=>{
+        {error && <p className="error" role="alert">{error}</p>}
+        {timeline.length?<ul className="record-list">{timeline.map((entry,index)=>{
             const assessmentComplete=entry.label==='Assessment completed';
             const complete=assessmentComplete || entry.stage==='Project Complete';
             const Icon=complete?CircleCheck:Clock3;
             return <li className={'record progress-moment'+(complete?' complete':'')} key={index}>
               <Icon size={16} aria-hidden/><div><strong className={assessmentComplete?'assessment-complete-badge':undefined}>{entry.label}</strong>
-                <p className="record-meta"><time dateTime={entry.date}>{showDate(entry.date)}</time> · {entry.employee ?? (entry.visit_start?'Teamup sync':'Employee unavailable')}</p>
+                <p className="record-meta"><time dateTime={entry.date}>{showDate(entry.date)}</time> · {entry.employee ?? (entry.visit_start || entry.source==='teamup' || entry.note==='Teamup · IS-FOLLOW UP CALL'?'Teamup sync':'Employee unavailable')}</p>
                 {entry.note && <p>{entry.note}</p>}{entry.visit_start && <p>New time · {showDate(entry.visit_start)}</p>}
               </div>
             </li>;
-          })}</ul>}
+          })}</ul>:milestones?<Empty>No milestones recorded.</Empty>:!error && <p className="muted" role="status">Loading milestones…</p>}
       </Section>
     </div>
   </div>;

@@ -53,6 +53,24 @@ test('field inventory omits descriptions and attaches files to their approved IS
     draft:{name:'Duplicate Test Client',contact:'',address:'Iloilo City',interest:''}};
   await assert.rejects(saveInquiry({...importedInquiry,isb:''}),/A client with this name already exists \(ISB_1068\)/);
   await assert.rejects(saveInquiry({...importedInquiry,isb:'ISB-1068'}),/A client with this name and ID already exists \(ISB_1068\)/);
+
+  await t.test('staff can start editable progress for an imported client without losing its Teamup visit',async()=>{
+    const start=(actor,isb,stage,requested)=>as(actor,'select start_imported_project($1,$2,$3,$4) as id',
+      [isb,'Duplicate Test Client',stage,requested]).then(([row])=>row.id);
+    await assert.rejects(start(engineer,'ISB_1068','Net Metering',true),{code:'42501'});
+    await assert.rejects(start('10000000-0000-4000-8000-000000000002','ISB_1099','Inquiry',null),/imported client is unavailable/);
+    await assert.rejects(start(office,'ISB_1068','System Turnover',null),{code:'23514'});
+    const id=await start(office,'ISB_1068','Net Metering',true);
+    assert.equal(await start(office,'ISB_1068','Inquiry',null),id);
+    const [client]=(await db.query('select isb,stage,address,net_metering_requested from clients where id=$1',[id])).rows;
+    assert.deepEqual(client,{isb:'ISB_1068',stage:'Net Metering',address:'10.739222, 122.539956',net_metering_requested:true});
+    const [application]=(await db.query('select phase,status from net_metering_applications where client_id=$1',[id])).rows;
+    assert.deepEqual(application,{phase:4,status:'To prepare'});
+    const [{directory}]=await as(office,'select client_directory() as directory');
+    const [card]=directory.cards.filter(card=>card.isb==='ISB_1068');
+    assert.equal(card.id,id);
+    assert.equal(card.visits[0].id,'30000000-0000-4000-8000-000000000005');
+  });
   const prepare=(id,target,event,file)=>as(id,'select field_card_file_prepare($1,$2,$3,$4,$5) as result',
     [file,target,event,'sample.pdf',7]).then(([row])=>row.result);
   await assert.rejects(prepare(engineer,null,denied,eventFile),{code:'42501'});
@@ -110,5 +128,38 @@ test('field inventory omits descriptions and attaches files to their approved IS
     assert.deepEqual(mobile.filter(row=>row.isb==='ASB-1042').map(row=>row.client_id),[asbClient.id]);
     const drive=(await db.query('select state from client_drive_jobs where client_id=$1 and file_id is null',[asbClient.id])).rows;
     assert.deepEqual(drive,[{state:'Pending'}]);
+  });
+
+  await t.test('Teamup follow-up advances early CRM stages and respects manual moves back',async()=>{
+    const addEvent=(id,title,sub,cancelled=false,calendar='residential')=>{
+      const details={title,start_dt:'2026-11-24',all_day:true,subcalendar_ids:[sub]};
+      return db.query(`insert into calendar_events(calendar_id,teamup_id,details,baseline,cancelled)
+        values($1,$2,$3,$3,$4)`,[calendar,id,details,cancelled]);
+    };
+    const sync=()=>db.query("select sync_teamup_follow_up('residential',array[3])");
+    const milestones=async isb=>(await as(office,'select client_progress($1) as milestones',[isb]))[0].milestones;
+    await addEvent('follow-up-client','ISB_1042_ELENA RAMOS',3);
+    await addEvent('follow-up-import','ISB_1088_TEST IMPORT',3);
+    await addEvent('follow-up-cancelled','ISB_1089_CANCELLED IMPORT',3,true);
+    await addEvent('follow-up-unrelated','ISB_1090_OFFICE EVENT',2);
+    await addEvent('follow-up-later-stage','ISB_1068_DUPLICATE TEST CLIENT',3);
+    await sync();
+    assert.equal((await milestones('ISB-1042'))[0].note,'Teamup · IS-FOLLOW UP CALL');
+    assert.equal((await milestones('ISB_1088'))[0].stage,'Proposal');
+    assert.deepEqual(await milestones('ISB_1089'),[]);
+    assert.deepEqual(await milestones('ISB_1090'),[]);
+    assert.equal((await db.query("select stage from clients where isb='ISB_1068'")).rows[0].stage,'Net Metering');
+    await as(office,"select project_workflow('back',$1)",[{client_id:client,expected_stage:'Proposal',target_stage:'Site Assessment'}]);
+    await sync();
+    assert.equal((await db.query('select stage from clients where id=$1',[client])).rows[0].stage,'Site Assessment');
+
+    await addEvent('commercial-follow-up','ISB_1039_GUEVARRA RESIDENCE',4,false,'commercial');
+    await addEvent('commercial-import','ISB_1091_COMMERCIAL IMPORT',4,false,'commercial');
+    await addEvent('commercial-office','ISB_1092_COMMERCIAL OFFICE',2,false,'commercial');
+    await db.query("select sync_teamup_follow_up('commercial',array[4])");
+    assert.equal((await milestones('ISB-1039'))[0].note,'Teamup · IS-FOLLOW UP CALL');
+    assert.equal((await milestones('ISB_1091'))[0].stage,'Proposal');
+    assert.deepEqual(await milestones('ISB_1092'),[]);
+    assert.deepEqual((await as('10000000-0000-4000-8000-000000000002','select client_progress($1) as milestones',['ISB_1091']))[0].milestones,[]);
   });
 });
