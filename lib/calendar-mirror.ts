@@ -692,13 +692,35 @@ export async function uploadCalendarDescriptionImage(req:Request,session:Employe
   return signDescriptionUpload(image,{employee:session.employee.id,calendar,draft});
 }
 
+async function installationReminders(session:EmployeeSession):Promise<InstallationReminder[]> {
+  try {
+    const candidates=await rpc<InstallationReminder[]>('residential_done_events',{},session);
+    return candidates.filter(isResidentialDoneEvent);
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status!==503) throw error;
+  }
+  const snapshot=await rpc<CalendarSnapshot>('calendar_snapshot',
+    {first_day:'0001-01-01',last_day:'9999-12-31',client_filter:null},session);
+  const residential=snapshot.connections.find(connection=>connection.id==='residential' && connection.enabled);
+  if (!residential) return [];
+  return snapshot.events.flatMap(event=>{
+    const {id,calendar_id,sync_status}=event;
+    const {title,start_dt,all_day,location,subcalendar_ids,directory_isb}=event.baseline ?? event.details;
+    if (!event.teamup_id || event.cancelled || event.client_id===undefined
+      || !isResidentialDoneEvent({calendar_id,details:{title}})
+      || !subcalendar_ids.some(sub=>residential.subcalendars.includes(sub))) return [];
+    const titleId=title.match(/(?:^|[^a-z0-9])((?:ISB|ASB)[_-][0-9]+)(?![a-z0-9])/i)?.[1];
+    return [{id,calendar_id,sync_status,isb:directory_isb===false?'':directory_isb || titleId || '',name:title,
+      details:{title,start_dt,all_day,location}}];
+  }).sort((a,b)=>b.details.start_dt.localeCompare(a.details.start_dt));
+}
+
 export async function mirrorRequest(method:string,segment:string|undefined,url:string,requestBody:()=>Promise<unknown>,session:EmployeeSession) {
   if (method==='GET' && segment==='residential-incharge') {
     return residentialInchargeField(await availableResidential(session));
   }
   if (method==='GET' && segment==='installation-reminders') {
-    const candidates=await rpc<InstallationReminder[]>('residential_installation_reminder_candidates',{},session);
-    return candidates.filter(isResidentialDoneEvent);
+    return installationReminders(session);
   }
   if (method==='GET' && segment==='search') {
     const params=new URL(url).searchParams;

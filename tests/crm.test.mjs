@@ -510,6 +510,26 @@ test('CRM HTTP sample flow, access controls and durable integrations',async t=>{
       assert.deepEqual(failed,{state:'Queued',lease_token:null,error:'The calendar worker could not save the Teamup events.'});
     } finally {await final.close();}
   });
+  await t.test('Residential DONE reminders use the calendar snapshot when the new function is missing',async()=>{
+    await stop();
+    const db=await PGlite.create(path.join(dbDir,'postgres'));
+    let waitingId;
+    try {
+      await db.exec(`create or replace function public.residential_done_events() returns jsonb
+        language plpgsql as $$ begin raise undefined_function; end $$`);
+      const details={title:'**DONE**ASB_90801_Test handoff',start_dt:'2025-11-24',end_dt:'2025-11-24',
+        all_day:true,location:'Iloilo City',subcalendar_ids:[1]};
+      for (const calendar of ['residential','technical']) {
+        const [{id}]=(await db.query(`insert into calendar_events(calendar_id,teamup_id,details,baseline,sync_status)
+          values($1,'fallback-reminder',$2,$2,'Synced') returning id`,[calendar,details])).rows;
+        if (calendar==='residential') waitingId=id;
+      }
+    } finally {await db.close();}
+    await start();
+    const cookie=await login('dispatch@example.test');
+    const reminders=await expect('calendars/installation-reminders',undefined,cookie,200);
+    assert.ok(reminders.some(item=>item.id===waitingId && item.isb==='ASB_90801'));
+  });
 });
 
 test('minute change polling preserves its cursor and leaves the full scan on its own schedule',async()=>{

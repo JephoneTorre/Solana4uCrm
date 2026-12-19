@@ -29,7 +29,7 @@ export type InstallationReminder = Pick<CalendarEvent,'id'|'calendar_id'|'sync_s
 };
 
 function isbTitleStart(title:string) {
-  return title.search(/(?<![a-z0-9])ISB(?=[_ #:-]*\d|[_ #:-]+[a-z])/i);
+  return title.search(/(?<![a-z0-9])(?:ISB|ASB)(?=[_ #:-]*\d|[_ #:-]+[a-z])/i);
 }
 
 function residentialTitleParts(title:string) {

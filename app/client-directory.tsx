@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect,useId,useState,type CSSProperties} from 'react';
-import {ArrowUpRight,CalendarDays,Check,ChevronDown,ChevronUp,CircleCheck,Clock3,Ellipsis,ListChecks,MapPin,UserRound} from 'lucide-react';
+import {ArrowUp,ArrowUpRight,CalendarDays,Check,ChevronDown,ChevronUp,CircleCheck,Clock3,Ellipsis,ListChecks,MapPin,UserRound} from 'lucide-react';
 import type {CalendarPopup} from '../lib/calendar-model';
 import {appointmentTime,isUpcoming,nextVisit,progressSteps,type DirectoryCard,type DirectoryVisit,type Milestone} from '../lib/client-directory';
 import {importedProjectStages,localVisit,projectStage,type Client,type Employee,type ProjectStage,type Visit} from '../lib/model';
@@ -39,6 +39,22 @@ export function DirectoryCards({cards,person,open,filtered}:{cards:DirectoryCard
       {(upcoming || card.id) && <div className="directory-visit"><CalendarDays size={16} aria-hidden/><span>{upcoming?<><small>Next confirmed visit</small><strong>{appointmentLabel(upcoming)}</strong></>:'No visit scheduled'}</span></div>}
     </li>;
   })}</ul>;
+}
+
+export function DirectoryBackToTop() {
+  const [visible,setVisible]=useState(false);
+  useEffect(()=>{
+    const update=()=>setVisible(window.scrollY>500);
+    update();
+    window.addEventListener('scroll',update,{passive:true});
+    return ()=>window.removeEventListener('scroll',update);
+  },[]);
+
+  if (!visible) return null;
+  return <button className="directory-back-to-top" type="button" onClick={()=>{
+    document.getElementById('clients-heading')?.focus({preventScroll:true});
+    window.scrollTo({top:0,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  }}><ArrowUp size={17} aria-hidden="true"/>Back to top</button>;
 }
 
 export function DirectoryVisits({visits,open}:{visits:DirectoryVisit[];open?:(id:string)=>void}) {

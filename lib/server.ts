@@ -61,6 +61,7 @@ export async function demoDatabase() {
       ['public.start_imported_project(text,text,public.lead_stage,boolean)','supabase/migrations/202612170031_start_imported_project.sql'],
       ['public.sync_teamup_follow_up(text,integer[])','supabase/migrations/202612170032_teamup_follow_up_progress.sql'],
       ['public.sync_residential_follow_up(text,integer[])','supabase/migrations/202612170033_all_teamup_follow_up_calendars.sql'],
+      ['public.residential_done_events()','supabase/migrations/202612170034_residential_done_events.sql'],
       ['public.seed_demo_calendars()','demo/calendars.sql'],
     ];
     for(const [signature,file] of upgrades) {
@@ -145,7 +146,7 @@ const bindings:Record<string,string[]> = {
   approve_employee:['target','employee_email','employee_name','employee_role','actor'],recover_uploads:[],
   mark_create:['job_id','token','calendar_id'],prepare_inquiry_file:['target','file_name','file_size'],set_client_stage:['target','stage'],
   calendar_snapshot:['first_day','last_day','client_filter'],calendar_setup:['connection','settings'],calendar_sync_activity:[],
-  residential_installation_reminder_candidates:[],
+  residential_done_events:[],
   calendar_event_popup:['target'],calendar_event_access:['target','editing'],add_calendar_event_comment:['target','content'],
   prepare_calendar_event_file:['target','file_name','file_size'],create_calendar_event_once:['request','input','allow_writes'],
   calendar_action:['op','input','allow_writes'],queue_calendar_scans:['connection'],queue_calendar_webhook:['connection','delivery','items'],
@@ -181,8 +182,8 @@ export async function rpc<T>(name:keyof typeof bindings,args:RpcArgs = {},sessio
     if (name.startsWith('net_metering_') && ['PGRST202','42883'].includes(issue.code ?? '')) {
       throw new HttpError(503,'Net metering needs database migration 202612160024_net_metering.sql.');
     }
-    if (name==='residential_installation_reminder_candidates' && ['PGRST202','42883'].includes(issue.code ?? '')) {
-      throw new HttpError(503,'Installation reminders need the latest CRM database migration.');
+    if (name==='residential_done_events' && ['PGRST202','42883'].includes(issue.code ?? '')) {
+      throw new HttpError(503,'Residential event lookup is unavailable.');
     }
     if (name.startsWith('client_drive_') && ['PGRST202','42883'].includes(issue.code ?? '')) {
       throw new HttpError(503,'The Google Drive archive migrations still need to be applied.');

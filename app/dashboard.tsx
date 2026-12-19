@@ -6,7 +6,7 @@ import {api,write,Field,RecordForm,ClientForm,EmployeeForm,FileForm,IntakeForm,P
 import {CalendarSetup,CalendarWorkspace} from './calendar-workspace';
 import type {TeamupFollowUp} from './calendar-event-dialog';
 import {ActivityRows,Brand,ClientList,Dialog,Empty,FileRows,MonthCalendar,Section,Stage,TaskRows,VisitRows,cityOf,dateLabel,dayOf,dueOf} from './workspace-ui';
-import {ClientProgress,ClientTeamupDetails,DirectoryCards,DirectoryVisits,clientColorStyle,nextAction} from './client-directory';
+import {ClientProgress,ClientTeamupDetails,DirectoryBackToTop,DirectoryCards,DirectoryVisits,clientColorStyle,nextAction} from './client-directory';
 import {clientIdSearchKey,filterCards,isClosed,searchText,type Directory} from '../lib/client-directory';
 import {ClientAssessmentFiles,ClientAssessments} from './client-assessments';
 import {ClientDriveStatus} from './client-drive-status';
@@ -349,7 +349,7 @@ export default function Workspace({demo}:{demo:boolean}) {
           {tab==='Tasks' && <Section title="Client tasks"><Empty>No client tasks yet.</Empty></Section>}
           {tab==='Files' && <Section title="Client files"><FileRows files={data.files.filter(file=>!file.client_id && file.calendar_event_id && imported.visits.some(visit=>visit.id===file.calendar_event_id))} person={person}/></Section>}
         </>:<>
-          <header className="page-head"><div><h1>{screen}</h1><p>{
+          <header className="page-head"><div><h1 id={screen==='Clients'?'clients-heading':undefined} tabIndex={screen==='Clients'?-1:undefined}>{screen}</h1><p>{
             screen==='Dashboard'?dateLabel(today)+' · Philippine time':screen==='Pipeline'?'Track client projects from inquiry to final turnover.':
             screen==='Inbox Review'?'Review inquiries and match them to client records.':screen==='Clients'?'Browse clients and imported calendar records.':
             screen==='Quotations'?'Calculate package costs and generate a quotation draft.':
@@ -423,6 +423,7 @@ export default function Workspace({demo}:{demo:boolean}) {
                 if(card.id) open(card.id,'Progress');
                 else {setSelectedIsb(card.isb.toLowerCase());setTab('Progress');window.scrollTo(0,0);}
               }}/>}
+            <DirectoryBackToTop/>
           </>}
           {screen==='Inbox Review' && <Section title="Awaiting a client match">
             {pending.length?<ul className="record-list">{pending.map(item=><li className="record" key={item.id}><div className="grow"><strong>{item.draft.name || 'Unnamed inquiry'}</strong>

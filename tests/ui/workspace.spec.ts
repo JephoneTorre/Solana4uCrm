@@ -201,6 +201,25 @@ test('Clients keeps ISB search and filters when returning from the progress trac
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
 
+test('Clients offers a back to top button after scrolling the directory',async ({page},info)=>{
+  await page.route(url=>url.pathname==='/api/clients',route=>route.fulfill({json:{calendars:[],cards:
+    Array.from({length:36},(_,index)=>({id:null,isb:'ISB_'+(95000+index),name:'Sample client '+(index+1),
+      address:'Iloilo City',owner:null,next_action:'',stage:null,visits:[]}))
+  }}));
+  await login(page);
+  if(info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Clients',exact:true}).click();
+  await expect(page.getByRole('list',{name:'Client records'}).getByRole('listitem')).toHaveCount(36);
+  const backToTop=page.getByRole('button',{name:'Back to top',exact:true});
+  await expect(backToTop).toHaveCount(0);
+  await page.evaluate(()=>window.scrollTo(0,750));
+  await expect(backToTop).toBeVisible();
+  await backToTop.click();
+  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
+  await expect(page.getByRole('heading',{name:'Clients',exact:true})).toBeFocused();
+  await expect(backToTop).toHaveCount(0);
+});
+
 test('view-only staff can read the progress of an assigned client',async ({page},info)=>{
   await login(page,'engineer@example.test');
   if(info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();
@@ -448,6 +467,32 @@ test('pasted description images sync to Teamup and append to existing images',as
   expect(updated.teamup.attachment_count).toBe(2);
 });
 
+test('installation reminders scroll and search within the dashboard panel',async ({page})=>{
+  await page.route(url=>url.pathname==='/api/calendars/installation-reminders',route=>route.fulfill({json:
+    Array.from({length:12},(_,index)=>{
+      const isb='ISB_'+(3201+index);
+      const name='Residential client '+(index+1);
+      return {id:String(index),calendar_id:'residential',sync_status:'Synced',isb,name,
+        details:{title:'**DONE**'+isb+'_'+name,start_dt:'2026-12-19',all_day:true,location:'Iloilo City'}};
+    })
+  }));
+  await login(page);
+  const reminders=page.getByRole('region',{name:'Installation reminders',exact:true});
+  await expect(reminders.getByRole('listitem')).toHaveCount(12);
+  expect(await reminders.evaluate(element=>element.scrollHeight>element.clientHeight)).toBe(true);
+  await reminders.evaluate(element=>{element.scrollTop=element.scrollHeight;});
+  const search=page.getByRole('searchbox',{name:'Search installation reminders'});
+  await search.fill('isb-3212');
+  await expect(reminders.getByRole('listitem')).toHaveCount(1);
+  await expect(reminders.getByRole('button',{name:'Residential client 12',exact:true})).toBeVisible();
+  await search.fill('no matching client');
+  await expect(page.getByText('No installation reminders match your search.')).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Dashboard',exact:true})).toBeVisible();
+  await search.clear();
+  await expect(reminders.getByRole('listitem')).toHaveCount(12);
+  expect(await reminders.evaluate(element=>element.scrollTop)).toBe(0);
+});
+
 test('a Residential event can be marked DONE and moved to Installation',async ({page},info)=>{
   await login(page,'dispatch@example.test');
   const day=manilaDay(new Date(Date.now()+4*86400000));
@@ -481,13 +526,20 @@ test('a Residential event can be marked DONE and moved to Installation',async ({
     revision:pendingEvent.revision,confirmed:true,subcalendar_ids:[2]}});
   expect(rejected.status()).toBe(409);
   const alreadyAssignedTitle='ISB-90001 Installation reminder fixture '+info.project.name;
+  let stillResidentialId='';
   for (const calendar_id of ['residential','technical']) {
     const eventTitle=calendar_id==='residential'?'**DONE**ISB_90001_Installation reminder fixture '+info.project.name:alreadyAssignedTitle;
     const response=await page.request.post(endpoint,{data:{op:'save',calendar_id,details:{...details,title:eventTitle}}});
     expect(response.ok()).toBeTruthy();
+    if(calendar_id==='residential') stillResidentialId=(await response.json()).id;
   }
+  const unnamed=await page.request.post(endpoint,{data:{op:'save',calendar_id:'residential',
+    details:{...details,title:'**DONE**Unassigned installation handoff'}}});
+  expect(unnamed.ok()).toBeTruthy();
+  const {id:unnamedId}=await unnamed.json();
   const remindersEndpoint='/api/calendars/installation-reminders';
-  expect(await (await page.request.get(remindersEndpoint)).json()).toEqual([]);
+  const waitingIds=async()=>((await (await page.request.get(remindersEndpoint)).json()) as {id:string}[]).map(item=>item.id).sort();
+  expect(await waitingIds()).toEqual([stillResidentialId,unnamedId].sort());
   await page.goto('/?calendarEvent='+id);
   const originalDialog=page.getByRole('dialog',{name:originalTitle});
   await expect(originalDialog.getByRole('button',{name:'Move to Installation'})).toHaveCount(0);
@@ -520,9 +572,9 @@ test('a Residential event can be marked DONE and moved to Installation',async ({
   const alreadyDone=await page.request.post(endpoint,{data:{op:'mark_residential_done',id,revision:done.event.revision}});
   expect(alreadyDone.ok()).toBeTruthy();
   expect((await (await page.request.get(endpoint+'?id='+id)).json()).event.details.title).toBe(title);
-  await expect.poll(async()=>await (await page.request.get(remindersEndpoint)).json()).toEqual([
+  await expect.poll(async()=>await (await page.request.get(remindersEndpoint)).json()).toEqual(expect.arrayContaining([
     expect.objectContaining({id,isb:'ISB-'+example.number,name:example.name})
-  ]);
+  ]));
   await page.goto('/');
   await expect(page.getByRole('heading',{name:'Residential waiting for Installation'})).toBeVisible();
   await page.getByRole('button',{name:'Open Residential event for '+example.name}).click();
@@ -551,7 +603,15 @@ test('a Residential event can be marked DONE and moved to Installation',async ({
   if (info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();
   await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Dashboard',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Dashboard',exact:true})).toBeVisible();
-  expect(await (await page.request.get(remindersEndpoint)).json()).toEqual([]);
+  expect(await waitingIds()).toEqual([stillResidentialId,unnamedId].sort());
+  await expect(page.getByRole('button',{name:'Open Residential event for '+example.name})).toHaveCount(0);
+  for (const eventId of [stillResidentialId,unnamedId]) {
+    const popup=await (await page.request.get(endpoint+'?id='+eventId)).json();
+    const cancelled=await page.request.post(endpoint,{data:{op:'cancel',id:eventId,revision:popup.event.revision,confirmed:true}});
+    expect(cancelled.ok()).toBeTruthy();
+  }
+  await expect.poll(waitingIds).toEqual([]);
+  await page.reload();
   await expect(page.getByRole('heading',{name:'Residential waiting for Installation'})).toHaveCount(0);
 
   const sampleDay=manilaDay(new Date(Date.now()+86400000));

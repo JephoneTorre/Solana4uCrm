@@ -1,15 +1,17 @@
 'use client';
 
-import {useEffect,useState} from 'react';
-import {ArrowRight,Bell} from 'lucide-react';
+import {useEffect,useRef,useState} from 'react';
+import {ArrowRight,Bell,Search} from 'lucide-react';
 import type {InstallationReminder} from '../lib/calendar-model';
+import {searchText} from '../lib/client-directory';
 import {api} from './forms';
 import {dateLabel,Empty,Section} from './workspace-ui';
 
 export function InstallationReminders({open,refreshVersion}:{open:(id:string)=>void;refreshVersion:number}) {
   const [items,setItems]=useState<InstallationReminder[]>([]);
   const [error,setError]=useState('');
-  const [expanded,setExpanded]=useState(false);
+  const [query,setQuery]=useState('');
+  const list=useRef<HTMLDivElement>(null);
 
   useEffect(()=>{
     let active=true;
@@ -32,21 +34,35 @@ export function InstallationReminders({open,refreshVersion}:{open:(id:string)=>v
 
   if (error) return <Section title="Residential waiting for Installation"><Empty>{error}</Empty></Section>;
   if (!items.length) return null;
-  return <Section title="Residential waiting for Installation" action={items.length>5
-    ? <button className="text-link" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
-      {expanded?'Show fewer':'Show all '+items.length}</button>
-    : <span className="badge warning">{items.length} waiting</span>}>
-    <ul className="record-list">{(expanded?items:items.slice(0,5)).map(item=><li className="record" key={item.id}>
-      <span className="record-marker task-marker"><Bell size={17} aria-hidden="true"/></span>
-      <div className="grow">
-        <button className="record-title" onClick={()=>open(item.id)}>{item.name}</button>
-        <p className="record-meta">{item.isb} · {dateLabel(item.details.start_dt)}
-          {item.details.location && ' · '+item.details.location}</p>
-        {item.sync_status!=='Synced' && <p className="record-meta">{item.sync_status==='Pending'?'Sync pending':'Sync needs review'}</p>}
-      </div>
-      <button className="compact" onClick={()=>open(item.id)} aria-label={'Open Residential event for '+item.name}>
-        <span>View event</span><ArrowRight size={15} aria-hidden="true"/>
-      </button>
-    </li>)}</ul>
+  const terms=searchText(query).split(/[\s_-]+/).filter(Boolean);
+  const matches=terms.length?items.filter(item=>{
+    const text=searchText([item.name,item.isb,item.details.location].join(' ')).replace(/[_-]+/g,' ');
+    return terms.every(term=>text.includes(term));
+  }):items;
+  return <Section title="Residential waiting for Installation" action={<span className="badge warning" role="status">
+    {terms.length?`${matches.length} of ${items.length} waiting`:`${items.length} waiting`}
+  </span>}>
+    <label className="installation-reminder-search">
+      <Search size={16} aria-hidden="true"/>
+      <span className="sr-only">Search installation reminders</span>
+      <input type="search" placeholder="Search by name, client ID, or location" value={query} onChange={event=>{
+        setQuery(event.target.value);
+        if(list.current) list.current.scrollTop=0;
+      }}/>
+    </label>
+    {matches.length?<div className="installation-reminder-scroll" ref={list} tabIndex={0} role="region" aria-label="Installation reminders">
+      <ul className="record-list">{matches.map(item=><li className="record" key={item.id}>
+        <span className="record-marker task-marker"><Bell size={17} aria-hidden="true"/></span>
+        <div className="grow">
+          <button className="record-title" onClick={()=>open(item.id)}>{item.name}</button>
+          <p className="record-meta">{item.isb && item.isb+' · '}{dateLabel(item.details.start_dt)}
+            {item.details.location && ' · '+item.details.location}</p>
+          {item.sync_status!=='Synced' && <p className="record-meta">{item.sync_status==='Pending'?'Sync pending':'Sync needs review'}</p>}
+        </div>
+        <button className="compact" onClick={()=>open(item.id)} aria-label={'Open Residential event for '+item.name}>
+          <span>View event</span><ArrowRight size={15} aria-hidden="true"/>
+        </button>
+      </li>)}</ul>
+    </div>:<Empty>No installation reminders match your search.</Empty>}
   </Section>;
 }
