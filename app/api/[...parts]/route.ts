@@ -12,6 +12,7 @@ import {directTeamup} from '../../../lib/teamup-api';
 import {demoPassword,type ClientFile,type Employee,type Snapshot} from '../../../lib/model';
 import {clientDriveConfigured,downloadAssessmentPhoto,processCompanyDrive,verifyAssessmentDrive} from '../../../lib/field-assessments';
 import {browserCallWebhook,browserVoiceEnabled,startBrowserCall} from '../../../lib/browser-voice';
+import {metaAttachmentRequest,metaConversationRequest,metaWebhook} from '../../../lib/meta-conversations';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -142,6 +143,7 @@ async function route(req:Request,parts:string[]) {
   if (parts[0]==='health' && method==='GET') return json({ok:true,mode:demo()?'demo':'live'});
   if (parts[0]==='voice' && parts[1]==='twiml' && parts.length===2 && method==='POST') return browserCallWebhook(req);
   if (parts[0]==='teamup' && parts[1]==='webhook' && parts.length===2 && method==='POST') return directInbound(req);
+  if (parts[0]==='meta' && parts[1]==='webhook' && parts.length===3) return metaWebhook(req,parts[2]);
   if (parts[0]==='archive') return archive(req,parts);
   if (parts[0]==='internal' && method==='POST') {
     if (parts.length===2 && (parts[1]==='drive-tick' || parts[1]==='drive-check')) {
@@ -163,6 +165,10 @@ async function route(req:Request,parts:string[]) {
   if (method!=='GET') checkOrigin(req);
   if (parts[0]==='auth' && method==='POST' && parts.length===2 && ['login','logout'].includes(parts[1])) return auth(req,parts[1]);
   const session = await employeeSession();
+  if (method==='GET' && parts[0]==='conversations' && parts[1]==='attachments' && [3,4].includes(parts.length)) {
+    return metaAttachmentRequest(req,parts[2],parts[3],session);
+  }
+  if (parts[0]==='conversations' && parts.length===1) return json(await metaConversationRequest(req,()=>body(req),session));
   if (parts[0]==='project-workflow' && parts.length===1 && method==='POST') {
     const {op,...input}=projectWorkflowSchema.parse(await body(req));
     return json({id:await rpc<string>('project_workflow',{op,input},session)});

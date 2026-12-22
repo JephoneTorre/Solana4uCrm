@@ -63,6 +63,8 @@ export async function demoDatabase() {
       ['public.sync_residential_follow_up(text,integer[])','supabase/migrations/202612170033_all_teamup_follow_up_calendars.sql'],
       ['public.residential_done_events()','supabase/migrations/202612170034_residential_done_events.sql'],
       ['public.set_employee_team(uuid,public.employee_team)','supabase/migrations/202612220035_employee_teams.sql'],
+      ['public.meta_ingest(jsonb)','supabase/migrations/202612220036_meta_conversations.sql'],
+      ['public.seed_demo_meta_conversations()','demo/meta-conversations.sql'],
       ['public.seed_demo_calendars()','demo/calendars.sql'],
     ];
     for(const [signature,file] of upgrades) {
@@ -143,6 +145,9 @@ const bindings:Record<string,string[]> = {
   sync_teamup_follow_up:['connection_id','follow_up_ids'],
   set_field_engineer:['target','enabled'],
   set_employee_team:['target','employee_team'],
+  meta_ingest:['deliveries'],meta_conversations:['target','start_at','channel_filter','search_text'],
+  meta_update_thread:['target','op','selection','seen_at'],meta_reserve_reply:['target','request_id','reply_text'],
+  meta_finish_reply:['request_id','outcome','message_id'],
   crm_write:['op','p'],finalize_file:['target','employee'], claim_job:['job_kind'],
   finish_job:['job_id','token','kind_filter','outcome'], queue_teamup_delivery:['calendar_id','delivery_id','event_ids','removed_ids'],archive_object:['job_id','token'],
   approve_employee:['target','employee_email','employee_name','employee_role','actor'],recover_uploads:[],
@@ -175,6 +180,9 @@ export async function rpc<T>(name:keyof typeof bindings,args:RpcArgs = {},sessio
     return result.data as T;
   } catch (error) {
     const issue = error as {code?:string;message?:string};
+    if (name.startsWith('meta_') && ['PGRST202','42883'].includes(issue.code ?? '')) {
+      throw new HttpError(503,'Conversations needs database migration 202612220036_meta_conversations.sql.');
+    }
     if (['PGRST202','42883'].includes(issue.code ?? '') &&
       (name==='set_employee_team' || (name==='approve_employee' && 'employee_team' in args))) {
       throw new HttpError(503,'Employee teams need database migration 202612220035_employee_teams.sql.');

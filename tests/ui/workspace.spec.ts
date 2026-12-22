@@ -383,6 +383,146 @@ test('an admin can reach all six connection settings from the account menu and C
   await expect(page.getByRole('dialog',{name:'S4U GENERAL'}).getByLabel('Teamup calendar ID')).toHaveValue('mockgeneral');
 });
 
+test('staff can review and reply to messages in the shared Conversations inbox',async ({page},info)=>{
+  await login(page,'admin@example.test');
+  if (info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Conversations',exact:true}).click();
+  await page.getByRole('combobox',{name:'Channel',exact:true}).selectOption('instagram');
+  await page.getByRole('button',{name:/Ria Villanueva/}).click();
+  const conversation=page.getByRole('region',{name:'Selected conversation'});
+  const messages=conversation.getByRole('log',{name:'Messages'});
+  await expect(messages).toContainText('How much roof space');
+  await conversation.getByRole('button',{name:'Create inquiry'}).click();
+  const inquiry=page.getByRole('dialog',{name:'New inquiry'});
+  await expect(inquiry.getByLabel('Instagram conversation')).toHaveValue(/How much roof space/);
+  await page.keyboard.press('Escape');
+  const reply='We can discuss that during a site assessment. '+info.project.name;
+  await conversation.getByLabel('Reply').fill(reply);
+  await conversation.getByRole('button',{name:'Send',exact:true}).click();
+  await expect(messages).toContainText(reply);
+  const client=conversation.getByRole('combobox',{name:'Linked client',exact:true});
+  await client.selectOption({label:'ISB-1042 · Elena Ramos'});
+  await expect(conversation.getByRole('heading',{name:'Elena Ramos',exact:true})).toBeVisible();
+  await client.selectOption('');
+  await expect(conversation.getByRole('heading',{name:'Ria Villanueva',exact:true})).toBeVisible();
+});
+
+test('Facebook history import processes multiple batches from Conversations',async ({page},info)=>{
+  await login(page,'admin@example.test');
+  const cursors:(string|null)[]=[];
+  await page.route(url=>url.pathname==='/api/conversations',async route=>{
+    if (route.request().method()==='POST') {
+      const input=route.request().postDataJSON();
+      expect(input.account_id).toBe('123');
+      cursors.push(input.cursor);
+      return route.fulfill({json:input.cursor===null?{processed:11,cursor:'second-batch'}:{processed:7,cursor:null}});
+    }
+    const response=await route.fetch();
+    return route.fulfill({response,json:{...await response.json(),facebookImportPages:['123']}});
+  });
+  if (info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Conversations',exact:true}).click();
+  await page.getByRole('button',{name:'Import Facebook history'}).click();
+  await expect(page.getByText('Import complete. 18 messages processed.',{exact:true})).toBeVisible();
+  expect(cursors).toEqual([null,'second-batch']);
+});
+
+test('Conversations keeps the inbox aligned and previews Facebook attachments',async ({page},info)=>{
+  await login(page,'admin@example.test');
+  const phone=info.project.name==='phone';
+  await page.route(url=>url.pathname==='/api/conversations' && url.searchParams.has('thread'),async route=>{
+    const response=await route.fetch();
+    const data=await response.json();
+    data.items[0].has_attachment=true;
+    return route.fulfill({response,json:data});
+  });
+  await page.route(url=>url.pathname.startsWith('/api/conversations/attachments/'),async route=>{
+    if (route.request().url().includes('preview=1')) {
+      return route.fulfill({contentType:'image/png',
+        body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1bkAAAAASUVORK5CYII=','base64')});
+    }
+    return route.fulfill({json:{items:[{id:'sample-photo',name:'Roof.png',kind:'image'}]}});
+  });
+  if (phone) await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Conversations',exact:true}).click();
+  const inbox=page.getByRole('region',{name:'Conversation list'});
+  const customer=inbox.getByRole('button',{name:/Elena Ramos/});
+  const other=inbox.getByRole('button',{name:/Ria Villanueva/});
+  const customerLeft=await customer.locator('strong').evaluate(element=>element.getBoundingClientRect().left);
+  const otherLeft=await other.locator('strong').evaluate(element=>element.getBoundingClientRect().left);
+  expect(customerLeft).toBe(otherLeft);
+  await customer.click();
+  const selected=page.getByRole('region',{name:'Selected conversation'});
+  await selected.getByRole('button',{name:'Show attachments'}).click();
+  const image=selected.getByRole('img',{name:'Roof.png'});
+  await expect.poll(()=>image.evaluate((element:HTMLImageElement)=>element.naturalWidth)).toBe(1);
+  await expect(selected.getByRole('link',{name:'Roof.png'})).toHaveAttribute('href',/sample-photo\?download=1$/);
+  if(phone){
+    await expect(inbox).toBeHidden();
+    await selected.getByRole('button',{name:'Conversations',exact:true}).click();
+    await expect(customer).toBeFocused();
+  }
+});
+
+test('the Visits calendar plus opens the booking form on the chosen date',async ({page},info)=>{
+  await login(page,'dispatch@example.test');
+  const phone=info.project.name==='phone';
+  if (phone) await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Visits',exact:true}).click();
+  await page.getByRole('button',{name:'Next month',exact:true}).click();
+  const [year,month]=manilaDay().split('-').map(Number);
+  const nextMonth=new Date(Date.UTC(year,month,12,12));
+  const day=nextMonth.toISOString().slice(0,10);
+  const date=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',month:'short',day:'numeric',year:'numeric'}).format(nextMonth);
+  const calendar=page.locator('.calendar-grid');
+  const dateButton=calendar.getByRole('button',{name:date,exact:true});
+  const plus=calendar.getByRole('button',{name:'Schedule visit on '+date,exact:true});
+  if (phone) {
+    await expect(plus).toBeHidden();
+    await dateButton.tap();
+    await expect(plus).toBeVisible();
+    await plus.tap();
+  } else {
+    await expect(plus).toHaveCSS('opacity','0');
+    await dateButton.hover();
+    await expect(plus).toHaveCSS('opacity','1');
+    await page.getByRole('heading',{name:'Visits',exact:true}).hover();
+    await expect(plus).toHaveCSS('opacity','0');
+    await dateButton.focus();
+    await page.keyboard.press('Tab');
+    await expect(plus).toBeFocused();
+    await page.keyboard.press('Enter');
+  }
+  const picker=page.getByRole('dialog',{name:'Choose a client'});
+  await picker.locator('select[name=client]').selectOption({index:1});
+  await picker.getByRole('button',{name:'Continue'}).click();
+  const form=page.getByRole('dialog',{name:'Schedule visit'});
+  await expect(form.getByLabel(/^Start/)).toHaveValue(day+'T09:00');
+  await expect(form.getByLabel(/^End/)).toHaveValue(day+'T10:00');
+});
+
+test('the Visits calendar passes the chosen date to a mirrored Teamup booking',async ({page},info)=>{
+  test.skip(info.project.name==='phone','The date handoff is shared between desktop and phone.');
+  await page.route('**/api/snapshot',async route=>{
+    const response=await route.fetch();
+    if (!response.ok()) return route.fulfill({response});
+    return route.fulfill({response,json:{...await response.json(),legacyCalendarManaged:true}});
+  });
+  await login(page,'dispatch@example.test');
+  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Visits',exact:true}).click();
+  await page.getByRole('button',{name:'Next month',exact:true}).click();
+  const [year,month]=manilaDay().split('-').map(Number);
+  const nextMonth=new Date(Date.UTC(year,month,12,12));
+  const day=nextMonth.toISOString().slice(0,10);
+  const date=new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',month:'short',day:'numeric',year:'numeric'}).format(nextMonth);
+  const calendar=page.locator('.calendar-grid');
+  await calendar.getByRole('button',{name:date,exact:true}).hover();
+  await calendar.getByRole('button',{name:'Schedule visit on '+date,exact:true}).click();
+  const form=page.getByRole('dialog',{name:'New event'});
+  await expect(form.getByLabel('From',{exact:true})).toHaveValue(day+'T09:00');
+  await expect(form.getByLabel('To',{exact:true})).toHaveValue(day+'T10:00');
+});
+
 test('double-clicking a Month cell creates one mirrored Teamup event',async ({page},info)=>{
   await login(page,'dispatch@example.test');
   if (info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();

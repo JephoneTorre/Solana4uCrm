@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useRef,type ReactNode} from 'react';
-import {ArrowDownToLine,ArrowRight,CalendarDays,Camera,Check,ChevronLeft,ChevronRight,ExternalLink,FileText,MapPin,X} from 'lucide-react';
+import {ArrowDownToLine,ArrowRight,CalendarDays,Camera,Check,ChevronLeft,ChevronRight,ExternalLink,FileText,MapPin,Plus,X} from 'lucide-react';
 import Image from 'next/image';
 import {manilaDay,projectStage,projectStages,type Activity,type Client,type ClientFile,type Employee,type ProjectStage,type Task,type Visit} from '../lib/model';
 import solanaLogo from './brand/solana4u-logo.webp';
@@ -130,9 +130,9 @@ export function ClientList({clients,person,open}:{clients:Client[];person:(id:st
 }
 
 const weekdays = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'] as const;
-export function MonthCalendar({month,selectedDay,today,visits,client,onMonth,onSelect}:{
+export function MonthCalendar({month,selectedDay,today,visits,client,onMonth,onSelect,onSchedule}:{
   month:string;selectedDay:string;today:string;visits:Visit[];client:(id:string)=>Client|undefined;
-  onMonth:(next:string)=>void;onSelect:(day:string)=>void;
+  onMonth:(next:string)=>void;onSelect:(day:string)=>void;onSchedule?:(day:string)=>void;
 }) {
   const [year,mon] = month.split('-').map(Number);
   const first = new Date(Date.UTC(year,mon-1,1));
@@ -167,24 +167,31 @@ export function MonthCalendar({month,selectedDay,today,visits,client,onMonth,onS
       {cells.map(({iso,dayNumber,inMonth})=>{
         const items = byDay.get(iso) ?? [];
         const activeCount = items.filter(visit=>visit.status==='Scheduled').length;
-        const label = dateLabel(iso+'T12:00:00+08:00')+(items.length?', '+items.length+(items.length===1?' visit':' visits'):'');
-        return <button type="button" key={iso} aria-label={label} aria-pressed={iso===selectedDay}
-          className={'calendar-day'+(inMonth?'':' is-outside')+(iso===today?' is-today':'')+(iso===selectedDay?' is-selected':'')}
-          onClick={()=>{if(!inMonth) onMonth(iso.slice(0,7));onSelect(iso);}}>
-          <span className="calendar-day-top">
-            <span className="calendar-day-num">{dayNumber}</span>
-            {!!items.length && <span className={'calendar-count'+(activeCount?'':' is-cancelled')}>{items.length}</span>}
-          </span>
-          {!!items.length && <span className="calendar-events">
-            {items.slice(0,3).map(visit=>{
-              const tone = visit.status==='Cancelled'?'is-cancelled':visit.sync_status==='Error'?'is-error':visit.sync_status==='Queued'?'is-pending':'';
-              return <span className={'calendar-event '+tone} key={visit.id}>
-                <span>{timeLabel(visit.starts_at)}</span> {client(visit.client_id)?.name ?? visit.kind}
-              </span>;
-            })}
-            {items.length>3 && <span className="calendar-more">+{items.length-3} more</span>}
-          </span>}
-        </button>;
+        const date = dateLabel(iso+'T12:00:00+08:00');
+        const label = date+(items.length?', '+items.length+(items.length===1?' visit':' visits'):'');
+        return <div className="calendar-day-cell" key={iso}>
+          <button type="button" aria-label={label} aria-pressed={iso===selectedDay}
+            className={'calendar-day'+(inMonth?'':' is-outside')+(iso===today?' is-today':'')+(iso===selectedDay?' is-selected':'')}
+            onClick={()=>{if(!inMonth) onMonth(iso.slice(0,7));onSelect(iso);}}>
+            <span className="calendar-day-top">
+              <span className="calendar-day-num">{dayNumber}</span>
+              {!!items.length && <span className={'calendar-count'+(activeCount?'':' is-cancelled')}>{items.length}</span>}
+            </span>
+            {!!items.length && <span className="calendar-events">
+              {items.slice(0,3).map(visit=>{
+                const tone = visit.status==='Cancelled'?'is-cancelled':visit.sync_status==='Error'?'is-error':visit.sync_status==='Queued'?'is-pending':'';
+                return <span className={'calendar-event '+tone} key={visit.id}>
+                  <span>{timeLabel(visit.starts_at)}</span> {client(visit.client_id)?.name ?? visit.kind}
+                </span>;
+              })}
+              {items.length>3 && <span className="calendar-more">+{items.length-3} more</span>}
+            </span>}
+          </button>
+          {onSchedule && <button type="button" className="calendar-day-add" aria-label={'Schedule visit on '+date}
+            title={'Schedule visit on '+date} onClick={()=>onSchedule(iso)}>
+            <Plus size={16} aria-hidden="true"/>
+          </button>}
+        </div>;
       })}
     </div>
   </section>;

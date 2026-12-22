@@ -79,12 +79,14 @@ export async function uploadFile(file:File,target:UploadTarget,existing:UploadPr
 const inquiryNameKey = (value:string) => value.trim().replace(/\s+/g,' ').toLowerCase();
 const inquiryIdKey = (value:string) => value.trim().toLowerCase().replace(/^(isb|asb)[ _-]+(?=[0-9]+$)/,'$1-');
 
-export function IntakeForm({clients,directoryCards,inquiries,review,demo,files,onSave}:Readonly<{
-  clients:Client[];directoryCards?:DirectoryCard[];inquiries:Inquiry[];review?:Inquiry;demo:boolean;files:ClientFile[];onSave:(result:InquiryResult)=>Promise<void>;
+export type IntakeSeed = {source:Inquiry['source'];name:string;raw:string};
+export function IntakeForm({clients,directoryCards,inquiries,review,seed,demo,files,onSave}:Readonly<{
+  clients:Client[];directoryCards?:DirectoryCard[];inquiries:Inquiry[];review?:Inquiry;seed?:IntakeSeed;demo:boolean;files:ClientFile[];onSave:(result:InquiryResult)=>Promise<void>;
 }>) {
-  const [source,setSource] = useState<Inquiry['source']>(review?.source ?? 'Messenger');
-  const [raw,setRaw] = useState(review?.raw_text ?? '');
-  const [draft,setDraft] = useState<Draft>(review?.draft ?? emptyDraft);
+  const [source,setSource] = useState<Inquiry['source']>(review?.source ?? seed?.source ?? 'Messenger');
+  const [raw,setRaw] = useState(review?.raw_text ?? seed?.raw ?? '');
+  const [draft,setDraft] = useState<Draft>(review?.draft ?? {...emptyDraft,name:seed?.name ?? ''});
+  const messaging=source==='Messenger' || source==='Instagram' || source==='WhatsApp';
   const [isb,setIsb] = useState('');
   const [extracting,setExtracting] = useState(false);
   const [extractionError,setExtractionError] = useState('');
@@ -121,11 +123,11 @@ export function IntakeForm({clients,directoryCards,inquiries,review,demo,files,o
       <Field title="Inquiry source"><select value={source} disabled={!!review || saving || submitted} onChange={event=>{
         setSource(event.target.value as Inquiry['source']);setApproved(false);
       }}>{options(sources)}</select></Field>
-      {source==='Messenger' && <Field title="Messenger conversation"><textarea rows={8} maxLength={12000} placeholder="Paste the customer’s message" value={raw}
+      {messaging && <Field title={source+' conversation'}><textarea rows={8} maxLength={12000} placeholder="Paste the customer’s message" value={raw}
         onChange={event=>{setRaw(event.target.value);setApproved(false);}} readOnly={!!review || saving || submitted}/></Field>}
-      {source==='Messenger' && !review && <div className="actions">
+      {messaging && !review && <div className="actions">
         <button type="button" disabled={!raw.trim() || extracting || saving || submitted} onClick={()=>void extract()}><Sparkles size={16}/>{extracting?'Extracting…':demo?'Extract sample draft':'Extract AI draft'}</button>
-        {demo && <button className="text-link" type="button" disabled={saving || submitted} onClick={()=>{setRaw(demoMessage);setApproved(false);}}>Use sample message</button>}
+        {demo && source==='Messenger' && <button className="text-link" type="button" disabled={saving || submitted} onClick={()=>{setRaw(demoMessage);setApproved(false);}}>Use sample message</button>}
       </div>}
       {extractionError && <p className="notice error" role="alert">{extractionError} You can fill in the details manually.</p>}
       <Field title="Attachments"><input type="file" multiple disabled={saving || submitted} onChange={event=>setAttachments(Array.from(event.target.files ?? []))}/></Field>
@@ -140,7 +142,7 @@ export function IntakeForm({clients,directoryCards,inquiries,review,demo,files,o
         setSaving(true);
         try {
           if(!saved.current) {
-            saved.current=await api<InquiryResult>('write',{op:'inquiry',id:review?.id,source,raw_text:source==='Messenger'?raw:'',draft,isb:match?.isb ?? isb.trim(),
+            saved.current=await api<InquiryResult>('write',{op:'inquiry',id:review?.id,source,raw_text:messaging?raw:'',draft,isb:match?.isb ?? isb.trim(),
               matched_client:match?.id ?? null,create_client:form.get('create_client')==='on',approved});
             setSubmitted(true);
           }

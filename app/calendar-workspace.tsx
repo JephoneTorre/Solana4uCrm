@@ -226,14 +226,15 @@ function WeekSchedule({days,events,name,style,open,create,highlight,preview}:{da
   </div>;
 }
 
-export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShared,onChange,preferenceKey}:{clients:Client[];client?:Client;legacy?:(mirrored:string[])=>ReactNode;
-  sharedEvent?:string;onOpenShared?:()=>void;onChange?:()=>void;preferenceKey?:string}) {
+export function CalendarWorkspace({clients,client,legacy,sharedEvent,initialVisitDay,onOpenShared,onChange,preferenceKey}:{clients:Client[];client?:Client;legacy?:(mirrored:string[])=>ReactNode;
+  sharedEvent?:string;initialVisitDay?:string;onOpenShared?:()=>void;onChange?:()=>void;preferenceKey?:string}) {
   const [view,setView]=useState<View>(()=>typeof window!=='undefined' && window.matchMedia('(max-width: 800px)').matches?'Agenda':'Week');
-  const [anchor,setAnchor]=useState(manilaDay);
+  const [anchor,setAnchor]=useState(()=>initialVisitDay ?? manilaDay());
   const [filters,setFilters]=useWorkspacePreference(preferenceKey,defaultFilters,isCalendarFilters);
   const calendarPicker=useRef<HTMLDetailsElement>(null);
   const [snapshot,setSnapshot]=useState<CalendarSnapshot>();
-  const [editor,setEditor]=useState<{id?:string;event?:CalendarEvent;mode:'save'|'inspect';day?:string;time?:string;calendar?:string;staff?:number}>();
+  const [editor,setEditor]=useState<{id?:string;event?:CalendarEvent;mode:'save'|'inspect';day?:string;time?:string;calendar?:string;staff?:number;fromVisits?:boolean}|undefined>(
+    ()=>initialVisitDay ? {mode:'save',day:initialVisitDay,fromVisits:true} : undefined);
   const [popupResult,setPopupResult]=useState<{id:string;value?:CalendarPopup;error?:string}>();
   const [notice,setNotice]=useState('');
   const [query,setQuery]=useState('');
@@ -412,6 +413,7 @@ export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShare
   })}</ul>;
   const activePopup=popupResult?.id===eventId?popupResult:undefined;
   const activeEvent=editor?.event;
+  const formConnections=activeEvent || editor?.fromVisits ? editable : visibleEditable;
   const cachedConnection=activeEvent && eventConnection(activeEvent);
   const cachedPopup:CalendarPopup|undefined=activeEvent && cachedConnection &&
     (!activePopup?.error || activePopup.error.startsWith('Apply 202612090010'))
@@ -422,6 +424,7 @@ export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShare
   return <>
     {legacy?.((snapshot?.events ?? []).flatMap(event=>event.visit_id?[event.visit_id]:[]))}
     {notice && <p className="notice" role="status">{notice}</p>}
+    {editor?.fromVisits && snapshot && !editable.length && <p className="notice" role="status">You don’t have access to a calendar that accepts new visits.</p>}
     {!client && <>
       {focused && !focused.enabled && <p className="notice">{focused.name} is disabled. Open Teamup connections to set up its import.</p>}
       <div className="calendar-search">
@@ -521,9 +524,9 @@ export function CalendarWorkspace({clients,client,legacy,sharedEvent,onOpenShare
     {!editor && previewEvent && preview.target && <CalendarEventPreview id={preview.id} event={previewEvent} anchor={preview.target.anchor}
       calendar={eventConnection(previewEvent)?.name} isb={clients.find(client=>client.id===previewEvent.client_id)?.isb}
       colors={eventStyle(previewEvent)} keepOpen={preview.keepOpen} leave={preview.leave}/>}
-    {editor?.mode==='save' && <CalendarEventForm event={activeEvent} popup={activePopup?.value}
-      initial={editor.day ?? anchor} initialTime={editor.time} initialCalendar={editor.calendar} initialStaff={editor.staff}
-      clients={clients} client={client} connections={activeEvent?editable:visibleEditable} remoteChanged={remoteChanged}
+    {editor?.mode==='save' && (!editor.fromVisits || formConnections.length>0) && <CalendarEventForm event={activeEvent} popup={activePopup?.value}
+      initial={editor.day ?? anchor} initialTime={editor.time} initialCalendar={editor.calendar ?? (editor.fromVisits && formConnections.length===1?formConnections[0].id:undefined)} initialStaff={editor.staff}
+      clients={clients} client={client} connections={formConnections} remoteChanged={remoteChanged}
       close={()=>setEditor(activeEvent?{id:activeEvent.id,mode:'inspect'}:undefined)} save={save} saved={eventSaved}/>}
     {editor?.mode==='inspect' && eventId && <CalendarEventDetails key={eventId} popup={activePopup?.value ?? cachedPopup}
       loading={!activePopup} error={activePopup?.error ?? ''} clients={clients} close={()=>setEditor(undefined)}

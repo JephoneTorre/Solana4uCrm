@@ -169,6 +169,19 @@ For a local demo helper test, use `http://127.0.0.1:3000`, `allowLoopback: true`
 
 The Flutter app uses this CRM's Supabase project to list scheduled engineer assignments and submit photos and notes by Visit ID. Open **Assessments** on an ISB card to see saved submissions and their Google Drive status. See [Field Assessment setup](FIELD-ASSESSMENT.md) for project locations, Drive authorization, and acceptance tests.
 
+## Meta conversations
+
+The CRM **Conversations** page is available to Admins and employees assigned to the Marketing team. It receives new business messages from Facebook, Instagram, and WhatsApp, supports text replies, and lets staff assign chats, link clients, or review a message as a new inquiry. Attachments stay in the original channel. Demo mode seeds sample conversations and keeps replies local.
+
+1. Apply `202612220036_meta_conversations.sql` and its prerequisite `202612220035_employee_teams.sql` if it is pending.
+2. In the CRM server's private environment, set `META_MESSAGING_ACCOUNTS` to a JSON array with one entry per authorized inbox. Use `channel` (`facebook`, `instagram`, or `whatsapp`), `accountId` (Facebook Page ID, Instagram professional account ID, or WhatsApp **phone number ID**), `accessToken`, `appSecret`, and a unique `verifyToken`. Instagram uses Instagram Login. Set `META_GRAPH_VERSION` if the app uses a different supported Graph API version.
+3. In Meta, use `https://<CRM_DOMAIN>/api/meta/webhook/<channel>` as the callback with that channel's verify token. Subscribe the Page, Instagram account, or WhatsApp Business Account to the messaging webhooks. Use one verification token per app and channel if that callback covers several accounts. Obtain the required permissions and complete applicable app review for the intended audience.
+4. Send a test message from an authorized tester and confirm it appears in **Conversations**. Send one test reply from the CRM and confirm it arrives in the original channel.
+
+Admins can select **Import Facebook history** in Conversations to copy existing one-to-one Messenger chats from a configured Facebook Page. The import uses the same message IDs as the webhook, so rerunning it does not create duplicates. It copies text, timestamps, customer names when available, and attachment indicators. Imported chats may appear unread. The amount of history available depends on Meta and the Page token. [Meta Page Conversations](https://developers.facebook.com/docs/graph-api/reference/page/conversations/)
+
+The CRM sends free-form replies within 24 hours of the latest incoming message. Other reply modes and history imports from Instagram or WhatsApp are outside this integration. [Facebook webhooks](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/webhooks-for-pages/) · [Instagram Messaging](https://developers.facebook.com/documentation/business-messaging/instagram-messaging/features/send-message) · [WhatsApp messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages)
+
 ## Archive client files in Google Drive
 
 Apply the migrations through `202612120019_backfill_client_drive.sql` and configure the account, OAuth credentials, destination folder and private worker as described in [Authorize the company Drive](FIELD-ASSESSMENT.md#authorize-the-company-drive). Set `CRM_CLIENT_DRIVE_ENABLED=true` on the CRM server and run the existing `/api/internal/drive-tick` n8n workflow. `CRM_DRIVE_ENABLED=true` additionally archives submitted field assessments into the client's **Assessments** folder.

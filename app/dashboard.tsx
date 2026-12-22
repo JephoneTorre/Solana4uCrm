@@ -1,8 +1,8 @@
 'use client';
 import {useCallback,useEffect,useState} from 'react';
-import {ArrowLeft,ArrowRight,CalendarDays,Camera,ChevronDown,ClipboardList,Columns3,FileText,FolderOpen,Inbox,LayoutDashboard,List,LogOut,MapPin,Menu,PanelLeftClose,PanelLeftOpen,Phone,Plus,RefreshCw,Search,Settings,Users,Zap} from 'lucide-react';
+import {ArrowLeft,ArrowRight,CalendarDays,Camera,ChevronDown,ClipboardList,Columns3,FileText,FolderOpen,Inbox,LayoutDashboard,List,LogOut,MapPin,Menu,MessageCircle,PanelLeftClose,PanelLeftOpen,Phone,Plus,RefreshCw,Search,Settings,Users,Zap} from 'lucide-react';
 import {clientBrowserPhone,clientCallHref,demoPassword,employeeTeams,manilaDay,projectStage,projectStages,type Calendar,type Client,type Employee,type Inquiry,type Proposal,type Snapshot,type Task,type Visit} from '../lib/model';
-import {api,write,Field,RecordForm,ClientForm,EmployeeForm,EmployeeTeamField,FileForm,IntakeForm,ProposalForm,TaskForm,VisitForm} from './forms';
+import {api,write,Field,RecordForm,ClientForm,EmployeeForm,EmployeeTeamField,FileForm,IntakeForm,ProposalForm,TaskForm,VisitForm,type IntakeSeed} from './forms';
 import {CalendarSetup,CalendarWorkspace} from './calendar-workspace';
 import type {TeamupFollowUp} from './calendar-event-dialog';
 import {ActivityRows,Brand,ClientList,Dialog,Empty,FileRows,MonthCalendar,Section,Stage,TaskRows,VisitRows,cityOf,dateLabel,dayOf,dueOf} from './workspace-ui';
@@ -15,13 +15,15 @@ import {InstallationReminders} from './installation-reminders';
 import {QuotationWorkspace} from './quotation-workspace';
 import {NetMeteringWorkspace} from './net-metering-workspace';
 import {ChatWidget} from './chat-widget';
+import {ConversationsWorkspace} from './conversations-workspace';
+import {canManageConversations} from '../lib/meta-conversations-model';
 import {isBoolean,useWorkspacePreference} from './workspace-preferences';
 
 type Session = {employee:Employee;demo:boolean;calendars:Calendar[];teamupUrl:string|null;teamupCalendar:string|null;legacyCalendarManaged:boolean;browserVoiceEnabled:boolean;data:Snapshot};
-const navigation = {Dashboard:LayoutDashboard,Clients:Users,Pipeline:Columns3,'Inbox Review':Inbox,Quotations:FileText,'Net Metering':Zap,'My Tasks':ClipboardList,Visits:MapPin,Calendars:CalendarDays,Settings};
+const navigation = {Dashboard:LayoutDashboard,Clients:Users,Pipeline:Columns3,'Inbox Review':Inbox,Conversations:MessageCircle,Quotations:FileText,'Net Metering':Zap,'My Tasks':ClipboardList,Visits:MapPin,Calendars:CalendarDays,Settings};
 type Screen = keyof typeof navigation;
 type ClientTab = 'Overview'|'Progress'|'Tasks'|'Visits'|'Assessments'|'Files'|'Activity';
-type Editor = {kind:'intake';review?:Inquiry}|{kind:'client'|'file';client:Client}|{kind:'pick-task'|'employee'}|{kind:'pick-visit';day?:string}|
+type Editor = {kind:'intake';review?:Inquiry;seed?:IntakeSeed}|{kind:'client'|'file';client:Client}|{kind:'pick-task'|'employee'}|{kind:'pick-visit';day?:string}|
   {kind:'task';client:Client;task?:Task}|{kind:'visit';client:Client;visit?:Visit;day?:string}|{kind:'cancel';client:Client;visit:Visit}|
   {kind:'proposal';client:Client;proposal?:Proposal}|{kind:'employee-team';person:Employee};
 const currency = new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP'});
@@ -51,6 +53,7 @@ export default function Workspace({demo}:{demo:boolean}) {
   const [netMeteringClient,setNetMeteringClient]=useState<string>();
   const [quotationClient,setQuotationClient]=useState<string>();
   const [sharedEvent,setSharedEvent]=useState<string>();
+  const [calendarVisitDay,setCalendarVisitDay]=useState<string>();
   const [clientId,setClientId]=useState<string>();
   const [tab,setTab]=useState<ClientTab>('Overview');
   const [editor,setEditor]=useState<Editor>();
@@ -142,7 +145,7 @@ export default function Workspace({demo}:{demo:boolean}) {
   function clearDirectoryFilters() {
     setQuery('');setDirectoryStage('all');setDirectoryCalendar('');setDirectoryOwner('');
   }
-  function navigate(next:Screen) {setScreen(next);setNetMeteringClient(undefined);setQuotationClient(undefined);closeClient();setNavOpen(false);window.scrollTo(0,0);}
+  function navigate(next:Screen) {setScreen(next);setNetMeteringClient(undefined);setQuotationClient(undefined);setCalendarVisitDay(undefined);closeClient();setNavOpen(false);window.scrollTo(0,0);}
   function open(id:string,next:ClientTab='Overview') {setSelectedIsb(undefined);setClientId(id);setTab(next);setNavOpen(false);window.scrollTo(0,0);}
   function openTeamupEvent(id:string) {setSharedEvent(id);navigate('Calendars');}
   async function done(message='Changes saved.') {setEditor(undefined);setNotice({message});await refresh();}
@@ -192,13 +195,22 @@ export default function Workspace({demo}:{demo:boolean}) {
   const monthVisits=data.visits.filter(visit=>!engineer || visit.engineer===engineer);
   const selectedDay=day || today;
   const selectedVisits=monthVisits.filter(visit=>dayOf(visit.starts_at)===selectedDay);
+  function scheduleVisit(date:string) {
+    if (canManageLegacy) setEditor({kind:'pick-visit',day:date});
+    else {
+      navigate('Calendars');
+      setCalendarVisitDay(date);
+    }
+  }
   const taskGroups={
     Overdue:myTasks.filter(task=>task.status!=='Pending' && !!dueOf(task) && dueOf(task)!<today),
     Today:myTasks.filter(task=>task.status!=='Pending' && dueOf(task)===today),
     Upcoming:myTasks.filter(task=>task.status!=='Pending' && (!dueOf(task) || dueOf(task)!>today)),
     Pending:myTasks.filter(task=>task.status==='Pending')
   };
-  const nav=<nav aria-label="Workspace">{(Object.keys(navigation) as Screen[]).filter(item=>(isAdmin || item!=='Settings') && (!isEngineer || item!=='Inbox Review')).map(item=>{
+  const canUseConversations=canManageConversations(employee);
+  const nav=<nav aria-label="Workspace">{(Object.keys(navigation) as Screen[]).filter(item=>(isAdmin || item!=='Settings') &&
+    (!isEngineer || item!=='Inbox Review') && (canUseConversations || item!=='Conversations')).map(item=>{
     const Icon=navigation[item];const selected=item===(current?'Clients':screen);
     return <button key={item} aria-label={item} title={item} aria-current={selected?'page':undefined} onClick={()=>navigate(item)}>
       <Icon size={19} aria-hidden="true"/><span className="nav-label">{item}</span></button>;
@@ -354,15 +366,18 @@ export default function Workspace({demo}:{demo:boolean}) {
           <header className="page-head"><div><h1 id={screen==='Clients'?'clients-heading':undefined} tabIndex={screen==='Clients'?-1:undefined}>{screen}</h1><p>{
             screen==='Dashboard'?dateLabel(today)+' · Philippine time':screen==='Pipeline'?'Track client projects from inquiry to final turnover.':
             screen==='Inbox Review'?'Review inquiries and match them to client records.':screen==='Clients'?'Browse clients and imported calendar records.':
+            screen==='Conversations'?'Facebook, Instagram, and WhatsApp business messages.':
             screen==='Quotations'?'Calculate package costs and generate a quotation draft.':
             screen==='Net Metering'?'Track applications, collect client paperwork, and coordinate team handoffs.':
             screen==='My Tasks'?'Work assigned to '+employee.name+'.':screen==='Visits'?'Visit agenda · Philippine time':
             screen==='Calendars'?'Teamup calendars · Philippine time':'Manage employee access and integration jobs.'
           }</p></div>{screen==='My Tasks' && !isEngineer && <button className="primary" onClick={()=>setEditor({kind:'pick-task'})}><Plus size={16}/>Assign task</button>}
-            {screen==='Visits' && !isEngineer && <button className="primary" onClick={()=>canManageLegacy?setEditor({kind:'pick-visit',day:selectedDay}):navigate('Calendars')}><Plus size={16}/>Schedule visit</button>}
+            {screen==='Visits' && !isEngineer && <button className="primary" onClick={()=>scheduleVisit(selectedDay)}><Plus size={16}/>Schedule visit</button>}
             {screen==='Calendars' && <button onClick={()=>isAdmin?navigate('Settings'):setCalendarAccessOpen(true)}>
               <Settings size={16}/>Teamup connections
             </button>}</header>
+          {screen==='Conversations' && canUseConversations && <ConversationsWorkspace clients={data.clients} employees={data.employees} demo={demo}
+            createInquiry={isEngineer?undefined:seed=>setEditor({kind:'intake',seed})}/>}
           {screen==='Quotations' && <QuotationWorkspace key={quotationClient ?? 'quotes'} clients={directory?.cards} directoryError={directoryError}
             initialClient={quotationClient ? byClient(quotationClient) : undefined} canSave={!isEngineer} onSave={refresh}/>}
           {screen==='Net Metering' && <NetMeteringWorkspace key={netMeteringClient ?? 'board'} clients={data.clients} employees={data.employees}
@@ -450,15 +465,15 @@ export default function Workspace({demo}:{demo:boolean}) {
               </div></div>
             {visitView==='Month' ? <>
               <MonthCalendar month={month} selectedDay={selectedDay} today={today} visits={monthVisits} client={byClient}
-                onMonth={setMonth} onSelect={next=>setDay(next)}/>
+                onMonth={setMonth} onSelect={setDay} onSchedule={isEngineer?undefined:scheduleVisit}/>
               <Section title={(selectedDay===today?'Today · ':'')+dateLabel(selectedDay+'T12:00:00+08:00')}
-                action={canManageLegacy && <button className="compact" onClick={()=>setEditor({kind:'pick-visit',day:selectedDay})}><Plus size={15}/>Schedule visit</button>}>
+                action={canManageLegacy && <button className="compact" onClick={()=>scheduleVisit(selectedDay)}><Plus size={15}/>Schedule visit</button>}>
                 {showVisits(selectedVisits)}
               </Section>
             </> : (agendaDays.length?agendaDays.map(date=><Section title={date===today?'Today · '+dateLabel(date):dateLabel(date)} key={date}>
               {showVisits(agenda.filter(visit=>dayOf(visit.starts_at)===date))}</Section>):<Section title="Visit agenda"><Empty>No visits match these filters.</Empty></Section>)}
           </>}
-          {screen==='Calendars' && <CalendarWorkspace clients={data.clients} sharedEvent={sharedEvent} preferenceKey={preferenceScope && preferenceScope+':calendars'}
+          {screen==='Calendars' && <CalendarWorkspace clients={data.clients} sharedEvent={sharedEvent} initialVisitDay={calendarVisitDay} preferenceKey={preferenceScope && preferenceScope+':calendars'}
             onOpenShared={()=>setSharedEvent(undefined)} onChange={()=>void refresh()}/>}
           {screen==='Settings' && isAdmin && <>
             <CalendarSetup/>
@@ -500,7 +515,7 @@ export default function Workspace({demo}:{demo:boolean}) {
       </>}
     </Dialog>}
     {editor && <Dialog title={labels[editor.kind]} kind={editor.kind==='intake'?'intake':'editor'} close={()=>setEditor(undefined)}>
-      {editor.kind==='intake' && <IntakeForm demo={demo} clients={data.clients} directoryCards={directory?.cards} inquiries={data.inquiries} review={editor.review} files={data.files} onSave={async inquiry=>{
+      {editor.kind==='intake' && <IntakeForm demo={demo} clients={data.clients} directoryCards={directory?.cards} inquiries={data.inquiries} review={editor.review} seed={editor.seed} files={data.files} onSave={async inquiry=>{
         if(inquiry.client_id) open(inquiry.client_id);else navigate('Inbox Review');
         await done(inquiry.client_id?'Inquiry linked to client.':'Inquiry saved for review.');
       }}/>}
