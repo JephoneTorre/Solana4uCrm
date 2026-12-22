@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {roles, stages, sources, taskStatuses, visitKinds, proposalStatuses, draftFields, importedProjectStages} from './model';
+import {roles, employeeTeams, stages, sources, taskStatuses, visitKinds, proposalStatuses, draftFields, importedProjectStages} from './model';
 import {netMeteringStatuses,requirementStatuses} from './net-metering';
 
 const uuid = z.uuid();
@@ -32,13 +32,15 @@ export const writeSchema = z.discriminatedUnion('op',[
   z.object({op:z.literal('proposal'),client_id:uuid,id:uuid.optional(),title:required(300),amount:z.number().min(0).max(999999999999).nullable(),status:z.enum(proposalStatuses),notes:text(4000)}),
   z.object({op:z.literal('assessment'),id:uuid,assessment}),
   z.object({op:z.literal('employee'),id:uuid,active:z.boolean()}),
+  z.object({op:z.literal('employee_team'),id:uuid,team:z.enum(employeeTeams)}),
   z.object({op:z.literal('field_engineer'),id:uuid,enabled:z.boolean()}),
   z.object({op:z.literal('retry'),id:uuid}),
   z.object({op:z.literal('retry_visit'),id:uuid}),
   z.object({op:z.literal('reconcile'),id:uuid})
 ]);
 export const emailSchema = z.email().max(254).transform(value=>value.toLowerCase());
-export const approvalSchema = z.object({email:emailSchema,name:required(200),role:z.enum(roles),password:z.string().min(12).refine(value=>Buffer.byteLength(value,'utf8')<=72).optional()});
+export const approvalSchema = z.object({email:emailSchema,name:required(200),role:z.enum(roles),team:z.enum(employeeTeams).optional(),
+  password:z.string().min(12).refine(value=>Buffer.byteLength(value,'utf8')<=72).optional()});
 export const passwordSignInSchema = z.object({email:emailSchema,password:z.string().min(1).max(1024)});
 export const extractionSchema = z.object({text:required(12000)});
 

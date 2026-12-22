@@ -2,8 +2,8 @@
 import {useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {Paperclip,Sparkles} from 'lucide-react';
 import type {DirectoryCard} from '../lib/client-directory';
-import {draftFields,demoMessage,emptyDraft,localVisit,sources,roles,taskStatuses,proposalStatuses,visitKinds,
-  type Calendar,type Draft,type Client,type ClientFile,type Employee,type Inquiry,type Proposal,type Task,type Visit} from '../lib/model';
+import {draftFields,demoMessage,emptyDraft,localVisit,sources,roles,employeeTeams,taskStatuses,proposalStatuses,visitKinds,
+  type Calendar,type Draft,type Client,type ClientFile,type Employee,type EmployeeTeam,type Inquiry,type Proposal,type Task,type Visit} from '../lib/model';
 
 export class ApiError extends Error {
   constructor(message:string,readonly status:number) {super(message);}
@@ -259,13 +259,20 @@ export function FileForm({client,done,photos=false}:{client:Client;done:()=>Prom
 }
 export function EmployeeForm({done,demo}:{done:()=>Promise<void>;demo:boolean}) {
   return <RecordForm label="Approve employee" submit={async form=>{
-    await api('employees',{email:string(form,'email'),name:string(form,'name'),role:string(form,'role'),password:string(form,'password') || undefined});await done();
+    await api('employees',{email:string(form,'email'),name:string(form,'name'),role:string(form,'role'),team:string(form,'team'),
+      password:string(form,'password') || undefined});await done();
   }}>
     <Field title="Full name"><input name="name" required/></Field>
     <Field title="Email address"><input name="email" type="email" required/></Field>
     <Field title="Role"><select name="role" defaultValue="Sales/Intake">{options(roles)}</select></Field>
+    <EmployeeTeamField/>
     {!demo && <Field title="Initial password" hint="Required for new Auth users" wide>
       <input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={72}/>
     </Field>}
   </RecordForm>;
+}
+export function EmployeeTeamField({team}:{team?:EmployeeTeam|null}) {
+  return <Field title="Team"><select name="team" required defaultValue={team ?? ''}>
+    <option value="" disabled>Select a team</option>{options(employeeTeams)}
+  </select></Field>;
 }

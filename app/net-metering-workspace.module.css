@@ -43,7 +43,7 @@
   gap: 8px;
 }
 
-.column h2 { color: var(--nav); font-size: 15px; }
+.column h2 { font-size: 15px; }
 .column > p { padding: 12px 3px 0; font-size: 13px; }
 .column ul { display: grid; gap: 8px; margin-top: 10px; }
 

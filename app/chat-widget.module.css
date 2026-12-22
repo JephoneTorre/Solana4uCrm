@@ -1,0 +1,123 @@
+.widget {
+  position: fixed;
+  z-index: 25;
+  inset-inline-end: max(16px, env(safe-area-inset-right));
+  inset-block-end: max(16px, env(safe-area-inset-bottom));
+}
+
+.widget [hidden] {
+  display: none;
+}
+
+button.launcher {
+  inline-size: 54px;
+  block-size: 54px;
+  padding: 0;
+  border: 1px solid var(--nav);
+  border-radius: 50%;
+  background: var(--nav);
+  color: white;
+  box-shadow: 0 5px 18px #10283b38;
+}
+
+button.launcher:hover {
+  background: var(--brand-blue);
+}
+
+.panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  inline-size: min(360px, calc(100vw - 32px));
+  block-size: min(440px, calc(100dvh - 32px));
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 12px 38px #10283b35;
+}
+
+.header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.header h2 {
+  font-size: 1rem;
+}
+
+.header small {
+  color: var(--muted);
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  inline-size: 38px;
+  block-size: 38px;
+  border-radius: 10px;
+  background: #e6efff;
+  color: var(--nav);
+}
+
+button.close {
+  inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0;
+  border-color: transparent;
+}
+
+.transcript {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px;
+  background: var(--canvas);
+}
+
+.transcript:focus-visible {
+  outline-offset: -3px;
+}
+
+.intro,
+.message {
+  max-inline-size: 90%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  font-size: .875rem;
+}
+
+.intro {
+  border-start-start-radius: 4px;
+  background: var(--surface);
+}
+
+.message {
+  align-self: flex-end;
+  border-end-end-radius: 4px;
+  background: var(--nav);
+  color: white;
+}
+
+.composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.composer input,
+.composer button {
+  min-block-size: 44px;
+}
+
+.composer button {
+  padding: 0;
+}

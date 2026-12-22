@@ -1,8 +1,8 @@
 'use client';
 import {useCallback,useEffect,useState} from 'react';
 import {ArrowLeft,ArrowRight,CalendarDays,Camera,ChevronDown,ClipboardList,Columns3,FileText,FolderOpen,Inbox,LayoutDashboard,List,LogOut,MapPin,Menu,PanelLeftClose,PanelLeftOpen,Phone,Plus,RefreshCw,Search,Settings,Users,Zap} from 'lucide-react';
-import {clientBrowserPhone,clientCallHref,demoPassword,manilaDay,projectStage,projectStages,type Calendar,type Client,type Employee,type Inquiry,type Proposal,type Snapshot,type Task,type Visit} from '../lib/model';
-import {api,write,Field,RecordForm,ClientForm,EmployeeForm,FileForm,IntakeForm,ProposalForm,TaskForm,VisitForm} from './forms';
+import {clientBrowserPhone,clientCallHref,demoPassword,employeeTeams,manilaDay,projectStage,projectStages,type Calendar,type Client,type Employee,type Inquiry,type Proposal,type Snapshot,type Task,type Visit} from '../lib/model';
+import {api,write,Field,RecordForm,ClientForm,EmployeeForm,EmployeeTeamField,FileForm,IntakeForm,ProposalForm,TaskForm,VisitForm} from './forms';
 import {CalendarSetup,CalendarWorkspace} from './calendar-workspace';
 import type {TeamupFollowUp} from './calendar-event-dialog';
 import {ActivityRows,Brand,ClientList,Dialog,Empty,FileRows,MonthCalendar,Section,Stage,TaskRows,VisitRows,cityOf,dateLabel,dayOf,dueOf} from './workspace-ui';
@@ -14,6 +14,7 @@ import {BrowserCall} from './browser-call';
 import {InstallationReminders} from './installation-reminders';
 import {QuotationWorkspace} from './quotation-workspace';
 import {NetMeteringWorkspace} from './net-metering-workspace';
+import {ChatWidget} from './chat-widget';
 import {isBoolean,useWorkspacePreference} from './workspace-preferences';
 
 type Session = {employee:Employee;demo:boolean;calendars:Calendar[];teamupUrl:string|null;teamupCalendar:string|null;legacyCalendarManaged:boolean;browserVoiceEnabled:boolean;data:Snapshot};
@@ -22,7 +23,7 @@ type Screen = keyof typeof navigation;
 type ClientTab = 'Overview'|'Progress'|'Tasks'|'Visits'|'Assessments'|'Files'|'Activity';
 type Editor = {kind:'intake';review?:Inquiry}|{kind:'client'|'file';client:Client}|{kind:'pick-task'|'employee'}|{kind:'pick-visit';day?:string}|
   {kind:'task';client:Client;task?:Task}|{kind:'visit';client:Client;visit?:Visit;day?:string}|{kind:'cancel';client:Client;visit:Visit}|
-  {kind:'proposal';client:Client;proposal?:Proposal};
+  {kind:'proposal';client:Client;proposal?:Proposal}|{kind:'employee-team';person:Employee};
 const currency = new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP'});
 
 function Login({demo,onLogin}:{demo:boolean;onLogin:()=>Promise<void>}) {
@@ -224,7 +225,7 @@ export default function Workspace({demo}:{demo:boolean}) {
   const clientTabs:ClientTab[]=['Progress','Overview','Visits','Assessments','Tasks','Files','Activity'];
   const labels:Record<Editor['kind'],string>={intake:editor?.kind==='intake' && editor.review?'Review inquiry':'New inquiry',client:'Edit client',
     task:editor?.kind==='task' && editor.task?'Update task':'Add task','pick-task':'Choose a client','pick-visit':'Choose a client',visit:editor?.kind==='visit' && editor.visit?'Edit visit':'Schedule visit',
-    cancel:'Cancel visit',file:isEngineer?'Upload photos':'Upload file',proposal:'Proposal',employee:'Approve employee'};
+    cancel:'Cancel visit',file:isEngineer?'Upload photos':'Upload file',proposal:'Proposal',employee:'Approve employee','employee-team':'Change team'};
   return <div className="shell" data-sidebar-collapsed={sidebarCollapsed}>
     <a className="skip-link" href="#main-content">Skip to content</a>
     <aside className="sidebar">
@@ -249,9 +250,10 @@ export default function Workspace({demo}:{demo:boolean}) {
         </form>
         {!isEngineer && <button className="primary header-action" onClick={()=>setEditor({kind:'intake'})}><Plus size={18}/>New inquiry</button>}
         {isEngineer && <button className="primary header-action" onClick={()=>navigate('Visits')}><CalendarDays size={17}/>My visits</button>}
-        <details className="account"><summary aria-label="Employee account"><span className="avatar">{employee.name.split(' ').slice(0,2).map(word=>word[0]).join('')}</span>
+        <details className="account" data-team={employee.team ?? undefined}><summary aria-label="Employee account"><span className="avatar">{employee.name.split(' ').slice(0,2).map(word=>word[0]).join('')}</span>
           <span className="account-name"><strong>{employee.name}</strong><small>{employee.role}</small></span><ChevronDown size={14}/></summary>
           <div className="account-menu"><strong>{employee.name}</strong><small>{employee.email}</small>
+            {employee.team && <small className="account-team">{employee.team} team</small>}
             <button className="text-link" disabled={refreshing} onClick={()=>void refresh()}><RefreshCw size={15}/>{refreshing?'Refreshing…':'Refresh workspace'}</button>
             {isAdmin && <button className="text-link" onClick={event=>{
               event.currentTarget.closest('details')?.removeAttribute('open');
@@ -321,10 +323,10 @@ export default function Workspace({demo}:{demo:boolean}) {
               <button className="compact" onClick={()=>setEditor({kind:'visit',client:current})}><CalendarDays size={16}/>Schedule visit</button>}>
               {showVisits(data.visits.filter(item=>item.client_id===current.id && !mirrored.includes(item.id)),true)}
             </Section>}/></>}
-          {tab==='Files' && <Section title="Client files">
-            {!demo && <ClientDriveStatus key={current.id} clientId={current.id} admin={isAdmin}/>}
+          {tab==='Files' && <Section key={'files-'+current.id} title="Client files">
+            {!demo && <ClientDriveStatus clientId={current.id} admin={isAdmin}/>}
             {!!currentFiles.length && <FileRows files={currentFiles} person={person}/>}
-            <ClientAssessmentFiles key={current.id} clientId={current.id} hasOtherFiles={!!currentFiles.length}/>
+            <ClientAssessmentFiles clientId={current.id} hasOtherFiles={!!currentFiles.length}/>
           </Section>}
           {tab==='Activity' && <Section title="Client activity"><ActivityRows items={data.activity.filter(item=>item.client_id===current.id)} client={byClient} employees={data.employees}/></Section>}
         </>:imported ? <>
@@ -461,14 +463,25 @@ export default function Workspace({demo}:{demo:boolean}) {
           {screen==='Settings' && isAdmin && <>
             <CalendarSetup/>
             <Section title="Employees" action={<button className="primary compact" onClick={()=>setEditor({kind:'employee'})}><Plus size={16}/>Approve employee</button>}>
-              <ul className="record-list">{data.employees.map(item=><li className="record" key={item.id}><div className="grow"><strong>{item.name}</strong><p className="record-meta">{item.email} · {item.role} · {item.active?'Active':'Inactive'}{item.field_engineer?' · Field assignments enabled':''}</p></div>
-                <div className="actions">
-                  {item.active && item.role!=='Engineer' && <button className="compact" disabled={busy===item.id}
-                    aria-label={(item.field_engineer?'Disable':'Enable')+' field assignments for '+item.name}
-                    onClick={()=>void act({op:'field_engineer',id:item.id,enabled:!item.field_engineer},'Field assignment access updated.',item.id)}>
-                    {item.field_engineer?'Disable field assignments':'Enable field assignments'}</button>}
-                  {item.id!==employee.id && <button className="compact" onClick={()=>void act({op:'employee',id:item.id,active:!item.active})}>{item.active?'Deactivate':'Reactivate'}</button>}
-                </div></li>)}</ul>
+              {[...employeeTeams,null].map(team=>{
+                const members=data.employees.filter(item=>(item.team ?? null)===team);
+                if (!team && !members.length) return null;
+                return <div className="employee-team" key={team ?? 'unassigned'} data-team={team ?? 'Unassigned'}>
+                  <h3>{team ? team+' team' : 'Unassigned'}</h3>
+                  {members.length ? <ul className="record-list">{members.map(item=><li className="record" key={item.id}>
+                    <div className="grow"><strong>{item.name}</strong><p className="record-meta">{item.email} · {item.role} · {item.active?'Active':'Inactive'}{item.field_engineer?' · Field assignments enabled':''}</p></div>
+                    <div className="actions">
+                      <button className="compact" aria-label={(item.team?'Change':'Assign')+' team for '+item.name}
+                        onClick={()=>setEditor({kind:'employee-team',person:item})}>{item.team?'Change team':'Assign team'}</button>
+                      {item.active && item.role!=='Engineer' && <button className="compact" disabled={busy===item.id}
+                        aria-label={(item.field_engineer?'Disable':'Enable')+' field assignments for '+item.name}
+                        onClick={()=>void act({op:'field_engineer',id:item.id,enabled:!item.field_engineer},'Field assignment access updated.',item.id)}>
+                        {item.field_engineer?'Disable field assignments':'Enable field assignments'}</button>}
+                      {item.id!==employee.id && <button className="compact" onClick={()=>void act({op:'employee',id:item.id,active:!item.active})}>{item.active?'Deactivate':'Reactivate'}</button>}
+                    </div>
+                  </li>)}</ul> : <Empty>No employees assigned.</Empty>}
+                </div>;
+              })}
             </Section>
             <Section title="Integration jobs">{data.jobs.length?<ul className="record-list">{data.jobs.map(item=><li key={item.id} className="record"><div className="grow"><strong>{item.kind} · {item.state}</strong>
               <p className="record-meta">{item.attempts} attempts</p>{item.error && <p className="error">{item.error}</p>}</div>
@@ -503,10 +516,18 @@ export default function Workspace({demo}:{demo:boolean}) {
       {editor.kind==='file' && <FileForm client={editor.client} photos={isEngineer} done={async()=>{open(editor.client.id,'Files');await done('File available in CRM.');}}/>}
       {editor.kind==='proposal' && <ProposalForm client={editor.client} proposal={editor.proposal} done={done}/>}
       {editor.kind==='employee' && <EmployeeForm done={done} demo={demo}/>}
+      {editor.kind==='employee-team' && <RecordForm label="Save team" submit={async form=>{
+        await write({op:'employee_team',id:editor.person.id,team:form.get('team')});
+        await done('Employee team updated.');
+      }}>
+        <p className="wide">{editor.person.name}</p>
+        <EmployeeTeamField team={editor.person.team}/>
+      </RecordForm>}
       {editor.kind==='cancel' && <RecordForm label="Cancel visit" submit={async form=>{
         await write({op:'cancel_visit',id:editor.visit.id,client_id:editor.client.id,confirmed:form.get('confirm')==='on',expected_revision:editor.visit.revision});await done('Visit cancellation saved.');
       }}><p className="wide">{editor.client.name} · {dateLabel(editor.visit.starts_at)}</p>
         <label className="checkbox wide"><input name="confirm" type="checkbox" required/>{editor.visit.teamup_id?'Cancel this visit in the CRM and remove its Teamup event.':'Cancel this visit in the CRM.'}</label></RecordForm>}
     </Dialog>}
+    <ChatWidget key={employee.id}/>
   </div>;
 }

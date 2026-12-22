@@ -5,7 +5,7 @@ import {cookies} from 'next/headers';
 import {createServerClient} from '@supabase/ssr';
 import {createClient} from '@supabase/supabase-js';
 import {PGlite} from '@electric-sql/pglite';
-import type {Employee} from './model';
+import type {Employee,EmployeeTeam} from './model';
 
 export class HttpError extends Error {
   constructor(public status:number, message:string) { super(message); }
@@ -62,6 +62,7 @@ export async function demoDatabase() {
       ['public.sync_teamup_follow_up(text,integer[])','supabase/migrations/202612170032_teamup_follow_up_progress.sql'],
       ['public.sync_residential_follow_up(text,integer[])','supabase/migrations/202612170033_all_teamup_follow_up_calendars.sql'],
       ['public.residential_done_events()','supabase/migrations/202612170034_residential_done_events.sql'],
+      ['public.set_employee_team(uuid,public.employee_team)','supabase/migrations/202612220035_employee_teams.sql'],
       ['public.seed_demo_calendars()','demo/calendars.sql'],
     ];
     for(const [signature,file] of upgrades) {
@@ -141,6 +142,7 @@ const bindings:Record<string,string[]> = {
   start_imported_project:['target_isb','client_name','target_stage','requested'],
   sync_teamup_follow_up:['connection_id','follow_up_ids'],
   set_field_engineer:['target','enabled'],
+  set_employee_team:['target','employee_team'],
   crm_write:['op','p'],finalize_file:['target','employee'], claim_job:['job_kind'],
   finish_job:['job_id','token','kind_filter','outcome'], queue_teamup_delivery:['calendar_id','delivery_id','event_ids','removed_ids'],archive_object:['job_id','token'],
   approve_employee:['target','employee_email','employee_name','employee_role','actor'],recover_uploads:[],
@@ -161,7 +163,8 @@ const bindings:Record<string,string[]> = {
 export async function rpc<T>(name:keyof typeof bindings,args:RpcArgs = {},session?:EmployeeSession):Promise<T> {
   try {
     if (demo()) {
-      const fields = bindings[name];
+      const fields = name==='approve_employee' && 'employee_team' in args
+        ? [...bindings[name],'employee_team'] : bindings[name];
       const parameters = fields.map((field,index)=>field+' => $'+(index+1));
       const rows = await demoQuery<{value:T}>('select public.'+name+'('+parameters.join(',')+') as value',
         fields.map(field=>args[field]),session?.employee.id);
@@ -172,6 +175,10 @@ export async function rpc<T>(name:keyof typeof bindings,args:RpcArgs = {},sessio
     return result.data as T;
   } catch (error) {
     const issue = error as {code?:string;message?:string};
+    if (['PGRST202','42883'].includes(issue.code ?? '') &&
+      (name==='set_employee_team' || (name==='approve_employee' && 'employee_team' in args))) {
+      throw new HttpError(503,'Employee teams need database migration 202612220035_employee_teams.sql.');
+    }
     if ((name==='set_field_engineer' && ['PGRST202','42883'].includes(issue.code ?? '')) ||
       (name==='project_workflow' && issue.message==='Unknown project action.' && ['back','assign_assessment'].includes(String(args.op)))) {
       throw new HttpError(503,'Apply 202612170027_project_progress.sql to enable stage rollback and field assignments.');
@@ -211,7 +218,7 @@ export async function rpc<T>(name:keyof typeof bindings,args:RpcArgs = {},sessio
     throw error;
   }
 }
-export async function approveEmployee(input:{email:string;name:string;role:string;password?:string},session:EmployeeSession) {
+export async function approveEmployee(input:{email:string;name:string;role:string;team?:EmployeeTeam;password?:string},session:EmployeeSession) {
   if (session.employee.role!=='Admin') throw new HttpError(403,'Administrator access required.');
   let id:string;
   if (demo()) {
@@ -240,7 +247,8 @@ export async function approveEmployee(input:{email:string;name:string;role:strin
       id = found;
     }
   }
-  return rpc('approve_employee',{target:id,employee_email:input.email,employee_name:input.name,employee_role:input.role,actor:session.employee.id});
+  return rpc('approve_employee',{target:id,employee_email:input.email,employee_name:input.name,employee_role:input.role,actor:session.employee.id,
+    ...(input.team ? {employee_team:input.team} : {})});
 }
 export function objectPath(key:string) {
   if (!/^[\da-f-]{36}\/[\da-f-]{36}$/i.test(key)) throw new HttpError(404,'File unavailable.');

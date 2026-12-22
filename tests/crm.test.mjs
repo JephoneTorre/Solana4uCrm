@@ -98,6 +98,27 @@ test('CRM HTTP sample flow, access controls and durable integrations',async t=>{
     await expect('auth/login',{email:'tester@example.test',password:demoPassword},null,401);
   });
 
+  await t.test('admins can group new and existing accounts by team without changing their CRM roles',async()=>{
+    const input={email:'team-member@example.test',name:'Team Member',role:'Dispatch',team:'Marketing'};
+    await expect('employees',{...input,team:'Finance'},administrator,422);
+    const {id}=await expect('employees',input,administrator,200);
+    const member=await login(input.email);
+    let {employee}=await expect('snapshot',undefined,member,200);
+    assert.equal(employee.team,'Marketing');
+    const assignment={op:'employee_team',id,team:'Admin'};
+    await expect('write',assignment,member,403);
+    await expect('write',assignment,administrator,201);
+    const {team,...legacyInput}=input;
+    await expect('employees',legacyInput,administrator,200);
+    ({employee}=await expect('snapshot',undefined,member,200));
+    assert.equal(employee.team,'Admin');
+    assert.equal(employee.role,'Dispatch');
+    const legacyAssignment={op:'employee_team',id:engineer,team:'Technical'};
+    await expect('write',legacyAssignment,administrator,201);
+    const {data}=await expect('snapshot',undefined,administrator,200);
+    assert.equal(data.employees.find(person=>person.id===engineer).team,'Technical');
+  });
+
   let task,visit,file;
   const date = {starts_at:'2027-01-12T09:00:00+08:00',ends_at:'2027-01-12T10:00:00+08:00'};
   const booking = {op:'visit',client_id:client,kind:'Site Assessment',engineer,calendar_ids:[1],address:'Pavia, Iloilo',notes:'Inspect roof',...date};

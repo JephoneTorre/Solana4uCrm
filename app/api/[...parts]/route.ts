@@ -255,6 +255,7 @@ async function route(req:Request,parts:string[]) {
     }
     const {op,...p} = input;
     if(input.op==='field_engineer') return json({id:await rpc<string>('set_field_engineer',{target:input.id,enabled:input.enabled},session)});
+    if(input.op==='employee_team') return json({id:await rpc<string>('set_employee_team',{target:input.id,employee_team:input.team},session)},201);
     if(input.op==='client_stage') return json({id:input.note===undefined
       ? await rpc('set_client_stage',{target:input.id,stage:input.stage},session)
       : await rpc('set_client_progress',{target:input.id,stage:input.stage,note:input.note},session)},201);
