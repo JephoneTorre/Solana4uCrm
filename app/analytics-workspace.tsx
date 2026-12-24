@@ -1,8 +1,8 @@
 'use client';
 
 import {useEffect,useMemo,useState} from 'react';
-import {buildAnalytics,type AnalyticsFilters,type AnalyticsHistory} from '../lib/analytics';
-import type {Directory} from '../lib/client-directory';
+import {buildAnalytics,type AnalyticsFilters,type AnalyticsHistory,type AnalyticsTrend} from '../lib/analytics';
+import {appointmentTime,type Directory} from '../lib/client-directory';
 import {employeeTeams,type Snapshot} from '../lib/model';
 import {api,Field} from './forms';
 import {Empty,Section} from './workspace-ui';
@@ -11,6 +11,46 @@ import styles from './analytics-workspace.module.css';
 const number=new Intl.NumberFormat('en-PH');
 const percentage=new Intl.NumberFormat('en-PH',{style:'percent'});
 const average=new Intl.NumberFormat('en-PH',{maximumFractionDigits:1});
+const shortDate=new Intl.DateTimeFormat('en-PH',{month:'short',day:'numeric',timeZone:'Asia/Manila'});
+const fullDate=new Intl.DateTimeFormat('en-PH',{month:'short',day:'numeric',year:'numeric',timeZone:'Asia/Manila'});
+const graphMetrics={
+  inquiries:{label:'New inquiries',color:'blue'},
+  quotationsSent:{label:'Quotations marked sent',color:'amber'},
+  installationsCompleted:{label:'Installations completed',color:'teal'}
+} as const;
+
+function ActivityGraph({trend,historyLoaded,historyError}:{trend:AnalyticsTrend;historyLoaded:boolean;historyError:string}) {
+  const [metric,setMetric]=useState<keyof typeof graphMetrics>('inquiries');
+  const {label,color}=graphMetrics[metric];
+  const maxCount=Math.max(1,...trend.periods.map(period=>period[metric]));
+  const spansYears=trend.periods[0]?.from.slice(0,4)!==trend.periods.at(-1)?.to.slice(0,4);
+  return <Section title="Activity over time" className={styles.chartPanel} action={<Field title="Metric">
+    <select value={metric} onChange={event=>setMetric(event.target.value as keyof typeof graphMetrics)}>
+      {Object.entries(graphMetrics).map(([key,item])=><option key={key} value={key}>{item.label}</option>)}
+    </select>
+  </Field>}>
+    {metric!=='inquiries' && !historyLoaded ? <Empty>{historyError?'CRM history is unavailable.':'Loading CRM history…'}</Empty> : <>
+      <p className={styles.description}>{trend.daysPerPeriod===1?'Daily counts':`Counts in up to ${trend.daysPerPeriod}-day periods. Dates show the start of each period.`}</p>
+      <div className={styles.chartScroll} tabIndex={0} role="region" aria-label={label+' graph'}>
+        <ol className={`${styles.chartBars} dashboard-${color}`} role="list">
+          {trend.periods.map(period=>{
+            const from=new Date(appointmentTime(period.from));
+            const to=new Date(appointmentTime(period.to));
+            const range=fullDate.formatRange(from,to);
+            const count=number.format(period[metric]);
+            return <li key={period.from} title={`${range} · ${count}`}>
+              <span className="sr-only">{range}, {count}</span>
+              <div className={styles.track} aria-hidden="true"><span className={styles.bar} style={{height:`${period[metric]/maxCount*100}%`}}>
+                <span className={styles.barValue}>{count}</span>
+              </span></div>
+              <span className={styles.period} aria-hidden="true">{shortDate.format(from)}{spansYears && <small>{period.from.slice(0,4)}</small>}</span>
+            </li>;
+          })}
+        </ol>
+      </div>
+    </>}
+  </Section>;
+}
 
 export function AnalyticsWorkspace({data,directory,directoryError,today,refreshVersion}:{
   data:Snapshot;directory?:Directory;directoryError:string;today:string;refreshVersion:number;
@@ -61,6 +101,7 @@ export function AnalyticsWorkspace({data,directory,directoryError,today,refreshV
           <dt>{label}</dt><dd><span>{value===null?'—':number.format(value)}</span>{detail && <small>{detail}</small>}</dd>
         </div>)}</dl>
       </section>
+      <ActivityGraph trend={report.trend} historyLoaded={Boolean(history)} historyError={historyError}/>
       <div className="two-columns">
         <Section title="Inquiries by source">
           {report.sourceCounts.length ? <table className={styles.table} aria-label="Inquiries by source"><thead><tr>

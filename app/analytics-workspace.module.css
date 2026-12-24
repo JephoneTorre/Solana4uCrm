@@ -19,6 +19,38 @@
 .totals dd {margin-top:5px;font-size:1.75rem;font-weight:700;line-height:1.15;color:var(--heading);font-variant-numeric:tabular-nums}
 .totals small {display:block;margin-top:6px;line-height:1.4;font-weight:400;color:var(--muted)}
 .description {padding:0 16px 12px;color:var(--muted);font-size:.875rem}
+.chartPanel > :global(.panel-head) {align-items:flex-end;flex-wrap:wrap}
+.chartScroll {overflow-x:auto;margin:0 16px 13px}
+.chartScroll:focus-visible {outline-offset:-3px}
+.chartBars {
+  display:grid;
+  grid-auto-columns:minmax(50px,1fr);
+  grid-auto-flow:column;
+  padding:24px 0 3px;
+  list-style:none;
+  text-align:center;
+  font-size:.8125rem;
+  color:var(--muted);
+  font-variant-numeric:tabular-nums;
+}
+.track {
+  position:relative;
+  height:8.5rem;
+  border-bottom:1px solid #acbfd1;
+  background:linear-gradient(transparent calc(50% - .5px),var(--line) calc(50% - .5px),var(--line) calc(50% + .5px),transparent calc(50% + .5px));
+}
+.bar {
+  position:absolute;
+  bottom:0;
+  left:50%;
+  width:min(66%,64px);
+  translate:-50% 0;
+  border-radius:5px 5px 0 0;
+  background:var(--dashboard-accent);
+}
+.barValue {position:absolute;bottom:100%;left:50%;translate:-50% 0;margin-bottom:2px;font-weight:650;color:var(--heading)}
+.period {display:block;margin-top:5px;white-space:nowrap}
+.period small {display:block}
 .table {width:100%}
 .table th,.table td {padding:9px 12px;overflow-wrap:normal}
 .table tbody th {background:var(--surface);text-align:left;color:var(--heading);font-size:.875rem}

@@ -9,6 +9,25 @@ export type AnalyticsHistory = {
   sent:{clientId:string;quotationId:string;at:string}[];
 };
 
+const day=86400000;
+type ActivityCounts = {inquiries:number;quotationsSent:number;installationsCompleted:number};
+export type AnalyticsTrend = {daysPerPeriod:number;periods:({from:string;to:string}&ActivityCounts)[]};
+
+function activityTrend(first:number,end:number,dates:Record<keyof ActivityCounts,string[]>):AnalyticsTrend {
+  const days=(end-first)/day;
+  const daysPerPeriod=days<=7?1:Math.ceil(days/56)*7;
+  const span=daysPerPeriod*day;
+  const periods:AnalyticsTrend['periods']=[];
+  for (let start=first;start<end;start+=span) {
+    periods.push({from:manilaDay(new Date(start)),to:manilaDay(new Date(Math.min(start+span,end)-day)),
+      inquiries:0,quotationsSent:0,installationsCompleted:0});
+  }
+  for (const metric of ['inquiries','quotationsSent','installationsCompleted'] as const) {
+    for (const date of dates[metric]) periods[Math.floor((appointmentTime(date)-first)/span)][metric]++;
+  }
+  return {daysPerPeriod,periods};
+}
+
 export function collectAnalyticsHistory(rows:Pick<Activity,'entity'|'entity_id'|'client_id'|'changes'|'created_at'>[],history:AnalyticsHistory) {
   const isStage=(value:unknown):value is Stage=>stages.some(stage=>stage===value);
   for (const row of rows) {
@@ -25,7 +44,6 @@ export function collectAnalyticsHistory(rows:Pick<Activity,'entity'|'entity_id'|
 }
 
 export function buildAnalytics(data:Snapshot,directory:Directory|undefined,history:AnalyticsHistory|undefined,filters:AnalyticsFilters,today:string) {
-  const day=86400000;
   const first=appointmentTime(filters.from),end=appointmentTime(filters.to)+day;
   const inRange=(at:string)=>{
     const time=appointmentTime(at);
@@ -87,6 +105,8 @@ export function buildAnalytics(data:Snapshot,directory:Directory|undefined,histo
   for (const item of history?.sent ?? []) {
     if (visibleProjects.has(item.clientId) && !quotes.has(item.quotationId)) quotes.set(item.quotationId,item.at);
   }
+  const quotationsSent=[...quotes.values()].filter(inRange);
+  const installationsCompleted=[...installationDates].filter(([clientId,at])=>visibleProjects.has(clientId) && inRange(at)).map(([,at])=>at);
   const calendarRows=new Map((directory?.calendars ?? []).map(calendar=>[calendar.id,{...calendar,appointments:0,clients:new Set<string>()}]));
   const calendarClients=new Set<string>();
   const seenAppointments=new Set<string>();
@@ -106,8 +126,8 @@ export function buildAnalytics(data:Snapshot,directory:Directory|undefined,histo
   return {
     inquiries:inquiries.length,projectsFromInquiries,linkedRate:inquiries.length?linked.length/inquiries.length:null,
     sourceCounts:[...sourceCounts].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0])),
-    quotationsSent:[...quotes.values()].filter(inRange).length,
-    installationsCompleted:[...installationDates].filter(([clientId,at])=>visibleProjects.has(clientId) && inRange(at)).length,
+    quotationsSent:quotationsSent.length,installationsCompleted:installationsCompleted.length,
+    trend:activityTrend(first,end,{inquiries:inquiries.map(inquiry=>inquiry.created_at),quotationsSent,installationsCompleted}),
     teams,stages:stageRows.map(({stage,count,days,tracked})=>({stage,count,averageDays:tracked?days/tracked:null})),
     calendars:[...calendarRows.values()].map(({id,name,appointments,clients})=>({id,name,appointments,clients:clients.size})),
     calendarClientCount:calendarClients.size,calendarAppointmentCount:seenAppointments.size

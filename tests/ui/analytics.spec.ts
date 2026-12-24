@@ -35,6 +35,10 @@ test('analytics filters and counts a client once across inquiries and Teamup app
   await expect(totals.getByText('New inquiries',{exact:true}).locator('+ dd')).toHaveText('2');
   await expect(totals.getByText('Projects from inquiries',{exact:true}).locator('+ dd > span')).toHaveText('1');
   await expect(totals.getByText('Quotations marked sent',{exact:true}).locator('+ dd')).toHaveText('1');
+  await expect(page.getByRole('region',{name:'New inquiries graph'}).getByRole('listitem').last().getByText(/, 2$/)).toBeAttached();
+  await page.getByRole('combobox',{name:'Metric',exact:true}).selectOption('quotationsSent');
+  const quoteGraph=page.getByRole('region',{name:'Quotations marked sent graph'});
+  await expect(quoteGraph.getByRole('listitem').last().getByText(/, 1$/)).toBeAttached();
   await expect(page.getByText('2 appointments across 1 unique client ID.')).toBeVisible();
   const workload=page.getByRole('table',{name:'Work by team'});
   await expect(workload.getByRole('row',{name:/Unassigned/}).getByRole('cell').first()).toHaveText('1');
@@ -42,6 +46,7 @@ test('analytics filters and counts a client once across inquiries and Teamup app
 
   await page.getByRole('combobox',{name:'Team',exact:true}).selectOption('Installation');
   await expect(totals.getByText('New inquiries',{exact:true}).locator('+ dd')).toHaveText('0');
+  await expect(quoteGraph.getByRole('listitem').last().getByText(/, 0$/)).toBeAttached();
   await expect(workload.getByRole('row',{name:/Unassigned/})).toHaveCount(0);
 
   const anonymous=await page.context().browser()!.newContext({baseURL:page.url()});
