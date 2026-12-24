@@ -9,10 +9,11 @@ import {approvalSchema,extractionSchema,netMeteringSchema,passwordSignInSchema,p
 import {extractDraft,processCalendarJobs,teamupCalendarId} from '../../../lib/integrations';
 import {mirrorRequest,mirrorWebhook,processMirrorJobs,requireCalendarWrites,uploadCalendarDescriptionImage} from '../../../lib/calendar-mirror';
 import {directTeamup} from '../../../lib/teamup-api';
-import {demoPassword,type ClientFile,type Employee,type Snapshot} from '../../../lib/model';
+import {demoPassword,type Activity,type ClientFile,type Employee,type Snapshot} from '../../../lib/model';
 import {clientDriveConfigured,downloadAssessmentPhoto,processCompanyDrive,verifyAssessmentDrive} from '../../../lib/field-assessments';
 import {browserCallWebhook,browserVoiceEnabled,startBrowserCall} from '../../../lib/browser-voice';
 import {metaAttachmentRequest,metaConversationRequest,metaWebhook} from '../../../lib/meta-conversations';
+import {collectAnalyticsHistory,type AnalyticsHistory} from '../../../lib/analytics';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -45,6 +46,25 @@ async function getFile(id:string,session:EmployeeSession) {
   const result = await session.supabase!.from('files').select('*').eq('id',fileId).maybeSingle();
   if (result.error) throw result.error;
   return result.data as ClientFile|undefined;
+}
+async function analyticsHistory(session:EmployeeSession) {
+  if (session.employee.role==='Engineer') throw new HttpError(403,'Analytics is available to office staff.');
+  const history:AnalyticsHistory={stages:[],sent:[]};
+  const fields='id,entity,entity_id,client_id,changes,created_at';
+  const entities=['clients','proposals'];
+  if (demo()) {
+    const rows=await demoQuery<Activity>(`select ${fields} from public.activity where entity in ($1,$2) order by id`,entities,session.employee.id);
+    collectAnalyticsHistory(rows,history);
+    return history;
+  }
+  let after=0;
+  for (;;) {
+    const {data,error}=await session.supabase!.from('activity').select(fields).in('entity',entities).gt('id',after).order('id').limit(500);
+    if (error) throw error;
+    if (!data.length) return history;
+    collectAnalyticsHistory(data,history);
+    after=data[data.length-1].id;
+  }
 }
 async function auth(req:Request,action:string) {
   if (action==='logout') {
@@ -165,6 +185,7 @@ async function route(req:Request,parts:string[]) {
   if (method!=='GET') checkOrigin(req);
   if (parts[0]==='auth' && method==='POST' && parts.length===2 && ['login','logout'].includes(parts[1])) return auth(req,parts[1]);
   const session = await employeeSession();
+  if (method==='GET' && parts[0]==='analytics' && parts.length===1) return json(await analyticsHistory(session));
   if (method==='GET' && parts[0]==='conversations' && parts[1]==='attachments' && [3,4].includes(parts.length)) {
     return metaAttachmentRequest(req,parts[2],parts[3],session);
   }

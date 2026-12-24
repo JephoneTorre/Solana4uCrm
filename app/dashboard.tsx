@@ -1,6 +1,6 @@
 'use client';
-import {useCallback,useEffect,useState} from 'react';
-import {ArrowLeft,ArrowRight,CalendarDays,Camera,ChevronDown,ClipboardList,Columns3,FileText,FolderOpen,Inbox,LayoutDashboard,List,LogOut,MapPin,Menu,MessageCircle,PanelLeftClose,PanelLeftOpen,Phone,Plus,RefreshCw,Search,Settings,Users,Zap} from 'lucide-react';
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {ArrowLeft,ArrowRight,CalendarDays,Camera,ChartColumn,ChevronDown,ClipboardList,Columns3,FileText,FolderOpen,History,Inbox,LayoutDashboard,List,LogOut,MapPin,Menu,MessageCircle,PanelLeftClose,PanelLeftOpen,Phone,Plus,RefreshCw,Search,Settings,Users,Zap} from 'lucide-react';
 import {clientBrowserPhone,clientCallHref,demoPassword,employeeTeams,manilaDay,projectStage,projectStages,type Calendar,type Client,type Employee,type Inquiry,type Proposal,type Snapshot,type Task,type Visit} from '../lib/model';
 import {api,write,Field,RecordForm,ClientForm,EmployeeForm,EmployeeTeamField,FileForm,IntakeForm,ProposalForm,TaskForm,VisitForm,type IntakeSeed} from './forms';
 import {CalendarSetup,CalendarWorkspace} from './calendar-workspace';
@@ -16,17 +16,28 @@ import {QuotationWorkspace} from './quotation-workspace';
 import {NetMeteringWorkspace} from './net-metering-workspace';
 import {ChatWidget} from './chat-widget';
 import {ConversationsWorkspace} from './conversations-workspace';
+import {AnalyticsWorkspace} from './analytics-workspace';
 import {canManageConversations} from '../lib/meta-conversations-model';
 import {isBoolean,useWorkspacePreference} from './workspace-preferences';
 
 type Session = {employee:Employee;demo:boolean;calendars:Calendar[];teamupUrl:string|null;teamupCalendar:string|null;legacyCalendarManaged:boolean;browserVoiceEnabled:boolean;data:Snapshot};
-const navigation = {Dashboard:LayoutDashboard,Clients:Users,Pipeline:Columns3,'Inbox Review':Inbox,Conversations:MessageCircle,Quotations:FileText,'Net Metering':Zap,'My Tasks':ClipboardList,Visits:MapPin,Calendars:CalendarDays,Settings};
+const navigation = {Dashboard:LayoutDashboard,Analytics:ChartColumn,Clients:Users,Pipeline:Columns3,'Inbox Review':Inbox,Conversations:MessageCircle,Quotations:FileText,'Net Metering':Zap,'My Tasks':ClipboardList,Visits:MapPin,Calendars:CalendarDays,Settings};
 type Screen = keyof typeof navigation;
 type ClientTab = 'Overview'|'Progress'|'Tasks'|'Visits'|'Assessments'|'Files'|'Activity';
 type Editor = {kind:'intake';review?:Inquiry;seed?:IntakeSeed}|{kind:'client'|'file';client:Client}|{kind:'pick-task'|'employee'}|{kind:'pick-visit';day?:string}|
   {kind:'task';client:Client;task?:Task}|{kind:'visit';client:Client;visit?:Visit;day?:string}|{kind:'cancel';client:Client;visit:Visit}|
   {kind:'proposal';client:Client;proposal?:Proposal}|{kind:'employee-team';person:Employee};
 const currency = new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP'});
+
+function useTabTransition<Element extends HTMLElement>(tab:Screen|ClientTab) {
+  const content=useRef<Element>(null);
+  useLayoutEffect(()=>{
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const transition=content.current?.animate([{opacity:.65},{opacity:1}],{duration:180,easing:'ease-out'});
+    return ()=>transition?.cancel();
+  },[tab]);
+  return content;
+}
 
 function Login({demo,onLogin}:{demo:boolean;onLogin:()=>Promise<void>}) {
   const [email,setEmail]=useState(demo?'intake@example.test':'');
@@ -56,6 +67,8 @@ export default function Workspace({demo}:{demo:boolean}) {
   const [calendarVisitDay,setCalendarVisitDay]=useState<string>();
   const [clientId,setClientId]=useState<string>();
   const [tab,setTab]=useState<ClientTab>('Overview');
+  const workspaceContent=useTabTransition<HTMLElement>(screen);
+  const clientTabContent=useTabTransition<HTMLDivElement>(tab);
   const [editor,setEditor]=useState<Editor>();
   const [navOpen,setNavOpen]=useState(false);
   const [calendarAccessOpen,setCalendarAccessOpen]=useState(false);
@@ -97,7 +110,7 @@ export default function Workspace({demo}:{demo:boolean}) {
   const employeeId=session?.employee.id;
   const preferenceScope=employeeId?'solana4u:'+(session?.demo?'demo':'live')+':'+employeeId:undefined;
   const [sidebarCollapsed,setSidebarCollapsed]=useWorkspacePreference(preferenceScope && preferenceScope+':sidebar',false,isBoolean);
-  const directoryActive=screen==='Clients' || screen==='Quotations' || editor?.kind==='intake' || Boolean(clientId || selectedIsb);
+  const directoryActive=screen==='Clients' || screen==='Quotations' || screen==='Analytics' || editor?.kind==='intake' || Boolean(clientId || selectedIsb);
   useEffect(()=>{
     if (!employeeId || !directoryActive) return;
     let active=true;
@@ -210,7 +223,7 @@ export default function Workspace({demo}:{demo:boolean}) {
   };
   const canUseConversations=canManageConversations(employee);
   const nav=<nav aria-label="Workspace">{(Object.keys(navigation) as Screen[]).filter(item=>(isAdmin || item!=='Settings') &&
-    (!isEngineer || item!=='Inbox Review') && (canUseConversations || item!=='Conversations')).map(item=>{
+    (!isEngineer || (item!=='Inbox Review' && item!=='Analytics')) && (canUseConversations || item!=='Conversations')).map(item=>{
     const Icon=navigation[item];const selected=item===(current?'Clients':screen);
     return <button key={item} aria-label={item} title={item} aria-current={selected?'page':undefined} onClick={()=>navigate(item)}>
       <Icon size={19} aria-hidden="true"/><span className="nav-label">{item}</span></button>;
@@ -229,10 +242,10 @@ export default function Workspace({demo}:{demo:boolean}) {
     <Field title="Assigned to"><select value={owner} onChange={event=>setOwner(event.target.value)}><option value="">Everyone</option>{data.employees.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
   </div>;
   const stats=[
-    {label:'Active projects',total:activeProjects.length,target:'Pipeline',icon:Columns3},
-    {label:'Visits today',total:todayVisits.length,target:'Visits',icon:CalendarDays},
-    {label:'My overdue tasks',total:overdue.length,target:'My Tasks',icon:ClipboardList},
-    ...(!isEngineer?[{label:'Awaiting review',total:pending.length,target:'Inbox Review',icon:Inbox} as const]:[])
+    {label:'Active projects',total:activeProjects.length,target:'Pipeline',icon:Columns3,color:'blue'},
+    {label:'Visits today',total:todayVisits.length,target:'Visits',icon:CalendarDays,color:'teal'},
+    {label:'My overdue tasks',total:overdue.length,target:'My Tasks',icon:ClipboardList,color:'amber'},
+    ...(!isEngineer?[{label:'Inquiries to review',total:pending.length,target:'Inbox Review',icon:Inbox,color:'violet'} as const]:[])
   ] as const;
   const clientTabs:ClientTab[]=['Progress','Overview','Visits','Assessments','Tasks','Files','Activity'];
   const labels:Record<Editor['kind'],string>={intake:editor?.kind==='intake' && editor.review?'Review inquiry':'New inquiry',client:'Edit client',
@@ -275,7 +288,7 @@ export default function Workspace({demo}:{demo:boolean}) {
           </div>
         </details>
       </header>
-      <main className="content" id="main-content">
+      <main className="content" id="main-content" ref={workspaceContent}>
         {demo && <div className="demo-strip"><strong>Demo workspace</strong><span>Sample records · AI extraction, Teamup and storage are simulated</span></div>}
         {notice && <div className={'notice status '+(notice.error?'error':'')} role={notice.error?'alert':'status'}>{notice.message}
           <button className="text-link" onClick={()=>setNotice(undefined)}>Dismiss</button></div>}
@@ -300,6 +313,7 @@ export default function Workspace({demo}:{demo:boolean}) {
           <ClientTeamupDetails key={'teamup-'+current.id}
             visits={currentVisits.filter(visit=>!legacyVisitIds.has(visit.id))} open={openTeamupEvent}/>
           <nav className="client-tabs" aria-label="Client sections">{clientTabs.map(item=><button key={item} aria-current={tab===item?'page':undefined} onClick={()=>setTab(item)}>{item}</button>)}</nav>
+          <div className="client-tab-content" ref={clientTabContent}>
           {tab==='Assessments' && <ClientAssessments key={current.id} clientId={current.id} admin={employee.role==='Admin'}/>}
           {tab==='Progress' && <ClientProgress key={current.id+':'+current.stage} isb={current.isb} stage={current.stage} visits={currentVisits}
             client={current} canEdit={!isEngineer} onSave={()=>done('Project progress saved.')}
@@ -341,6 +355,7 @@ export default function Workspace({demo}:{demo:boolean}) {
             <ClientAssessmentFiles clientId={current.id} hasOtherFiles={!!currentFiles.length}/>
           </Section>}
           {tab==='Activity' && <Section title="Client activity"><ActivityRows items={data.activity.filter(item=>item.client_id===current.id)} client={byClient} employees={data.employees}/></Section>}
+          </div>
         </>:imported ? <>
           <div className="page-head"><div>
             <button className="text-link back-link" onClick={closeClient}><ArrowLeft size={15}/>Back to Clients</button>
@@ -354,6 +369,7 @@ export default function Workspace({demo}:{demo:boolean}) {
           <ClientTeamupDetails key={'teamup-'+imported.isb} visits={imported.visits} open={openTeamupEvent} onFollowUp={setImportedFollowUp}/>
           <nav className="client-tabs" aria-label="Client sections">{(['Progress','Visits','Tasks','Files'] as const).map(item=>
             <button key={item} aria-current={tab===item?'page':undefined} onClick={()=>setTab(item)}>{item}</button>)}</nav>
+          <div className="client-tab-content" ref={clientTabContent}>
           {tab==='Progress' && <ClientProgress key={imported.isb} isb={imported.isb} stage={null} visits={imported.visits} canEdit={false} onSave={refresh} followUp={importedFollowUp}
             importedProject={isEngineer?undefined:{name:imported.name,onStart:async id=>{
               await done('Project tracking started.');
@@ -362,9 +378,11 @@ export default function Workspace({demo}:{demo:boolean}) {
           {tab==='Visits' && <Section title="Teamup visits"><DirectoryVisits visits={imported.visits} open={openTeamupEvent}/></Section>}
           {tab==='Tasks' && <Section title="Client tasks"><Empty>No client tasks yet.</Empty></Section>}
           {tab==='Files' && <Section title="Client files"><FileRows files={data.files.filter(file=>!file.client_id && file.calendar_event_id && imported.visits.some(visit=>visit.id===file.calendar_event_id))} person={person}/></Section>}
+          </div>
         </>:<>
           <header className="page-head"><div><h1 id={screen==='Clients'?'clients-heading':undefined} tabIndex={screen==='Clients'?-1:undefined}>{screen}</h1><p>{
             screen==='Dashboard'?dateLabel(today)+' · Philippine time':screen==='Pipeline'?'Track client projects from inquiry to final turnover.':
+            screen==='Analytics'?'CRM and Teamup reporting · Philippine time':
             screen==='Inbox Review'?'Review inquiries and match them to client records.':screen==='Clients'?'Browse clients and imported calendar records.':
             screen==='Conversations'?'Facebook, Instagram, and WhatsApp business messages.':
             screen==='Quotations'?'Calculate package costs and generate a quotation draft.':
@@ -378,6 +396,7 @@ export default function Workspace({demo}:{demo:boolean}) {
             </button>}</header>
           {screen==='Conversations' && canUseConversations && <ConversationsWorkspace clients={data.clients} employees={data.employees} demo={demo}
             createInquiry={isEngineer?undefined:seed=>setEditor({kind:'intake',seed})}/>}
+          {screen==='Analytics' && !isEngineer && <AnalyticsWorkspace data={data} directory={directory} directoryError={directoryError} today={today} refreshVersion={directoryVersion}/>}
           {screen==='Quotations' && <QuotationWorkspace key={quotationClient ?? 'quotes'} clients={directory?.cards} directoryError={directoryError}
             initialClient={quotationClient ? byClient(quotationClient) : undefined} canSave={!isEngineer} onSave={refresh}/>}
           {screen==='Net Metering' && <NetMeteringWorkspace key={netMeteringClient ?? 'board'} clients={data.clients} employees={data.employees}
@@ -385,22 +404,29 @@ export default function Workspace({demo}:{demo:boolean}) {
               setNetMeteringClient(undefined);open(id,'Progress');
             }} onWorkspaceChange={refresh}/>}
           {screen==='Dashboard' && <>
+            <div className="metrics" role="group" aria-label="Dashboard totals">
+              {stats.map(({label,total,target,icon:Icon,color})=><button className={'metric dashboard-'+color} key={label} onClick={()=>{
+                if(target==='Visits'){setDay(today);setMonth(today.slice(0,7));}navigate(target);
+              }}>
+                <span className="metric-top" aria-hidden="true"><span className="metric-icon"><Icon size={20}/></span><ArrowRight className="metric-arrow" size={16}/></span>
+                <span className="metric-label">{label}<strong>{total}</strong></span>
+              </button>)}
+            </div>
             <section aria-labelledby="next-actions"><div className="section-title"><h2 id="next-actions">Next actions</h2></div>
-              <div className="two-columns">
-                <Section title="Work due" action={<button className="text-link" onClick={()=>navigate('My Tasks')}>My tasks <ArrowRight size={15}/></button>}>
+              <div className="two-columns dashboard-panels">
+                <Section title="Work due" className="dashboard-panel dashboard-amber" icon={<ClipboardList size={18} aria-hidden="true"/>} action={<button className="text-link" onClick={()=>navigate('My Tasks')}>My tasks <ArrowRight size={15}/></button>}>
                   {overdue.length || dueToday.length?showTasks([...overdue,...dueToday].slice(0,4)):<Empty>No work due today.</Empty>}</Section>
-                <Section title="Today’s visits" action={<button className="text-link" onClick={()=>{setDay(today);setMonth(today.slice(0,7));navigate('Visits');}}>View agenda <ArrowRight size={15}/></button>}>{showVisits(todayVisits)}</Section>
+                <Section title="Today’s visits" className="dashboard-panel dashboard-teal" icon={<CalendarDays size={18} aria-hidden="true"/>} action={<button className="text-link" onClick={()=>{setDay(today);setMonth(today.slice(0,7));navigate('Visits');}}>View agenda <ArrowRight size={15}/></button>}>{showVisits(todayVisits)}</Section>
               </div>
             </section>
-            <div className="metrics">{stats.map(({label,total,target,icon:Icon})=><button className="metric" key={label} onClick={()=>{if(target==='Visits'){setDay(today);setMonth(today.slice(0,7));}navigate(target);}}>
-              <span className="metric-icon"><Icon size={19}/></span><span className="metric-label">{label}<strong>{total}</strong></span><ArrowRight className="metric-arrow" size={16}/>
-            </button>)}</div>
-            {!isEngineer && <Section title="Inquiries waiting for review" action={<button className="text-link" onClick={()=>navigate('Inbox Review')}>Inbox review <ArrowRight size={15}/></button>}>
-              {pending.length?<ul className="record-list">{pending.slice(0,4).map(item=><li className="record" key={item.id}><div className="grow"><strong>{item.draft.name || 'Unnamed inquiry'}</strong><p className="record-meta">{item.source} · {dateLabel(item.created_at)}</p></div>
-                <button className="compact" onClick={()=>setEditor({kind:'intake',review:item})}>Review inquiry</button></li>)}</ul>:<Empty>No inquiries waiting for review.</Empty>}
-            </Section>}
-            <InstallationReminders key={employee.id} open={openTeamupEvent} refreshVersion={directoryVersion}/>
-            <Section title="Recent activity"><ActivityRows items={data.activity.slice(0,6)} client={byClient} employees={data.employees} open={open}/></Section>
+            <div className="two-columns dashboard-panels dashboard-follow-ups">
+              {!isEngineer && <Section title="Inquiries waiting for review" className="dashboard-panel dashboard-violet" icon={<Inbox size={18} aria-hidden="true"/>} action={<button className="text-link" onClick={()=>navigate('Inbox Review')}>Inbox review <ArrowRight size={15}/></button>}>
+                {pending.length?<ul className="record-list">{pending.slice(0,4).map(item=><li className="record" key={item.id}><div className="grow"><strong>{item.draft.name || 'Unnamed inquiry'}</strong><p className="record-meta">{item.source} · {dateLabel(item.created_at)}</p></div>
+                  <button className="compact" onClick={()=>setEditor({kind:'intake',review:item})}>Review inquiry</button></li>)}</ul>:<Empty>No inquiries waiting for review.</Empty>}
+              </Section>}
+              <InstallationReminders key={employee.id} open={openTeamupEvent} refreshVersion={directoryVersion}/>
+            </div>
+            <Section title="Recent activity" className="dashboard-panel" icon={<History size={18} aria-hidden="true"/>}><ActivityRows items={data.activity.slice(0,6)} client={byClient} employees={data.employees} open={open}/></Section>
           </>}
           {screen==='Pipeline' && <>
             <div className="filter-bar">{filterControls}<div className="view-switch" aria-label="Pipeline view">

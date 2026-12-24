@@ -1,0 +1,35 @@
+.filters {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.5fr);
+  gap:12px;
+  padding:14px 16px;
+}
+.totals {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:12px;
+}
+.totals > div {
+  padding:13px 15px;
+  border:1px solid var(--dashboard-border);
+  border-radius:10px;
+  background:var(--dashboard-tint);
+}
+.totals dt {font-weight:650;color:var(--heading)}
+.totals dd {margin-top:5px;font-size:1.75rem;font-weight:700;line-height:1.15;color:var(--heading);font-variant-numeric:tabular-nums}
+.totals small {display:block;margin-top:6px;line-height:1.4;font-weight:400;color:var(--muted)}
+.description {padding:0 16px 12px;color:var(--muted);font-size:.875rem}
+.table {width:100%}
+.table th,.table td {padding:9px 12px;overflow-wrap:normal}
+.table tbody th {background:var(--surface);text-align:left;color:var(--heading);font-size:.875rem}
+.table thead th:first-child {text-align:left}
+.table td,.table thead th:not(:first-child) {text-align:right;font-variant-numeric:tabular-nums}
+.team {display:inline-block;padding:3px 7px;border-radius:5px;background:var(--team-background);color:var(--team-ink)}
+@media (max-width:950px) {
+  .filters,.totals {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:420px) {
+  .filters {padding:12px;gap:9px}
+  .filters input {padding-inline:6px}
+  .table th,.table td {padding-inline:6px;overflow-wrap:anywhere}
+}

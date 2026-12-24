@@ -51,3 +51,19 @@ test('Facebook history refuses unsupported pagination and reports Meta throttlin
   await assert.rejects(readFacebookHistoryBatch(account,null,'v27.0',async()=>Response.json({error:{code:613}},{status:400})),
     error=>error instanceof FacebookHistoryError && error.status===429 && error.retryAfter===30);
 });
+
+test('Facebook history distinguishes Meta access restrictions from an expired token',async()=>{
+  const reply=error=>async()=>Response.json({error},{status:400});
+  await assert.rejects(readFacebookHistoryBatch(account,null,'v27.0',reply({
+    code:200,error_subcode:5258005,message:'API access blocked.'
+  })),error=>error instanceof FacebookHistoryError && error.status===403 && error.retryAfter===0 &&
+    error.message.includes('Meta blocked API access'));
+  await assert.rejects(readFacebookHistoryBatch(account,null,'v27.0',reply({
+    code:190,message:"Any of the pages_messaging permission(s) must be granted before impersonating a user's page."
+  })),error=>error instanceof FacebookHistoryError && error.status===403 &&
+    error.message.includes('denied Page access'));
+  await assert.rejects(readFacebookHistoryBatch(account,null,'v27.0',reply({
+    code:190,error_subcode:463,message:'Session has expired.'
+  })),error=>error instanceof FacebookHistoryError && error.status===409 &&
+    error.message.includes('expired or invalid Facebook Page token'));
+});

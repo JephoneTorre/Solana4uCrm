@@ -32,14 +32,15 @@ export function InstallationReminders({open,refreshVersion}:{open:(id:string)=>v
     return ()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',load);};
   },[refreshVersion]);
 
-  if (error) return <Section title="Residential waiting for Installation"><Empty>{error}</Empty></Section>;
+  const panel={title:'Residential waiting for Installation',className:'dashboard-panel dashboard-blue',icon:<Bell size={18} aria-hidden="true"/>};
+  if (error) return <Section {...panel}><Empty>{error}</Empty></Section>;
   if (!items.length) return null;
   const terms=searchText(query).split(/[\s_-]+/).filter(Boolean);
   const matches=terms.length?items.filter(item=>{
     const text=searchText([item.name,item.isb,item.details.location].join(' ')).replace(/[_-]+/g,' ');
     return terms.every(term=>text.includes(term));
   }):items;
-  return <Section title="Residential waiting for Installation" action={<span className="badge warning" role="status">
+  return <Section {...panel} action={<span className="badge warning" role="status">
     {terms.length?`${matches.length} of ${items.length} waiting`:`${items.length} waiting`}
   </span>}>
     <label className="installation-reminder-search">

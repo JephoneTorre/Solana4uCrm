@@ -27,7 +27,9 @@ const graphMessage=z.object({
   id:z.string().min(1).max(512),created_time:z.string(),from:z.object({id:numericId}).optional(),
   message:z.string().optional(),attachments:collection,shares:collection
 });
-const graphError=z.object({error:z.object({code:z.number().optional()})}).optional();
+const graphError=z.object({error:z.object({
+  code:z.number().optional(),error_subcode:z.number().optional(),message:z.string().optional()
+})}).optional();
 
 export class FacebookHistoryError extends Error {
   readonly status:number;
@@ -79,9 +81,16 @@ export async function readFacebookHistoryBatch(account:FacebookHistoryAccount,pr
     }
     const body:unknown=await reply.json().catch(()=>null);
     if (reply.ok) return body;
-    const code=graphError.safeParse(body).data?.error.code;
+    const failure=graphError.safeParse(body).data?.error;
+    const code=failure?.code;
     if (reply.status===429 || [4,17,32,613,80006].includes(code ?? 0)) {
       throw new FacebookHistoryError('Meta is limiting history requests. Resume the import in a few minutes.',429,30);
+    }
+    if (failure?.error_subcode===5258005 || /\bapi access blocked\b/i.test(failure?.message ?? '')) {
+      throw new FacebookHistoryError('Meta blocked API access for this app. Check Required actions and Alert Inbox in Meta for Developers before resuming.',403);
+    }
+    if (code===190 && /\bpermission\(s\) must be granted\b/i.test(failure?.message ?? '')) {
+      throw new FacebookHistoryError('Meta denied Page access for this token. Check Required actions and Alert Inbox, then verify the Page’s messaging permissions before resuming.',403);
     }
     if (code===190) throw new FacebookHistoryError('Replace the expired or invalid Facebook Page token and resume the import.',409);
     if ([100,200,230].includes(code ?? 0) || reply.status===403) {

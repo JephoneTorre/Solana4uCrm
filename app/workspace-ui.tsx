@@ -17,8 +17,10 @@ export function Brand({compact=false}:{compact?:boolean}) {
     alt={compact?'Solana4U':'Solana4U. Your solar energy solutions provider'} unoptimized/></span>;
 }
 export function Empty({children}:{children:ReactNode}) {return <p className="empty">{children}</p>;}
-export function Section({title,action,children,id}:{title:string;action?:ReactNode;children:ReactNode;id?:string}) {
-  return <section className="panel" id={id}><header className="panel-head"><h2>{title}</h2>{action}</header>{children}</section>;
+export function Section({title,action,children,id,className,icon}:{title:string;action?:ReactNode;children:ReactNode;id?:string;className?:string;icon?:ReactNode}) {
+  return <section className={className?'panel '+className:'panel'} id={id}>
+    <header className="panel-head"><h2>{icon}{title}</h2>{action}</header>{children}
+  </section>;
 }
 export function Stage({stage}:{stage:Client['stage']|ProjectStage}) {
   const label=stage==='Quotation and Follow-up'?stage:projectStage(stage);
