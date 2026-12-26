@@ -178,6 +178,10 @@ test('Clients keeps ISB search and filters when returning from the progress trac
   const cards=page.getByRole('list',{name:'Client records'});
   await expect(cards.getByRole('button',{name:'Elena Ramos',exact:true})).toBeVisible();
   await expect(cards.getByRole('button',{name:'Cecilia Tan',exact:true})).toBeVisible();
+  const cardColors=await cards.getByRole('listitem').filter({hasText:/Elena Ramos|Cecilia Tan/}).evaluateAll(items=>
+    items.map(item=>getComputedStyle(item).backgroundColor));
+  expect(cardColors).toHaveLength(2);
+  expect(new Set(cardColors).size).toBe(2);
   const unfilteredCount=await cards.getByRole('listitem').count();
   const columns=()=>cards.evaluate(node=>getComputedStyle(node).gridTemplateColumns.split(' ').length);
   expect(await columns()).toBe(info.project.name==='phone'?1:3);

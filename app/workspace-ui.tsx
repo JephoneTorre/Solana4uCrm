@@ -2,7 +2,7 @@
 import {useEffect,useRef,type ReactNode} from 'react';
 import {ArrowDownToLine,ArrowRight,CalendarDays,Camera,Check,ChevronLeft,ChevronRight,ExternalLink,FileText,MapPin,Plus,X} from 'lucide-react';
 import Image from 'next/image';
-import {manilaDay,projectStage,projectStages,type Activity,type Client,type ClientFile,type Employee,type ProjectStage,type Task,type Visit} from '../lib/model';
+import {manilaDay,projectStage,type Activity,type Client,type ClientFile,type Employee,type ProjectStage,type Task,type Visit} from '../lib/model';
 import solanaLogo from './brand/solana4u-logo.webp';
 import solanaWordmark from './brand/solana4u-wordmark.webp';
 
@@ -24,7 +24,7 @@ export function Section({title,action,children,id,className,icon}:{title:string;
 }
 export function Stage({stage}:{stage:Client['stage']|ProjectStage}) {
   const label=stage==='Quotation and Follow-up'?stage:projectStage(stage);
-  return <span className={'stage s'+projectStages.indexOf(label)}><i aria-hidden/>{label}</span>;
+  return <span className="stage" data-stage={label}><i aria-hidden/>{label}</span>;
 }
 export function Dialog({title,children,close,kind='editor',className}:{title:string;children:ReactNode;close:()=>void;kind?:'editor'|'intake'|'navigation'|'event-popup';className?:string}) {
   const ref=useRef<HTMLDialogElement>(null);

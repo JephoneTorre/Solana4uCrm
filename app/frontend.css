@@ -195,11 +195,16 @@ button.calendar-day-add:hover{background:var(--link);color:white}
 .badge,.stage,.count{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;padding:4px 8px;border-radius:20px;line-height:1.3}
 .badge.neutral,.count{background:#ebf0f5;color:#394d60}.badge.positive{background:#e7f3ea;color:#215837}
 .badge.warning{background:#fff1d4;color:#754b08}.badge.negative{background:#fae8e7;color:#8d2c26}
-.stage{white-space:nowrap;background:#e6eff9;color:#27527e}
+.stage{white-space:nowrap;background:var(--stage-background,#e6eff9);color:var(--stage-ink,#27527e)}
 .stage i{width:6px;height:6px;border-radius:50%;background:currentColor}
-.stage.s1{background:#e4f2f4;color:#24606d}.stage.s2{background:#eeeafa;color:#584589}.stage.s3{background:#fff2d8;color:#755218}
-.stage.s4{background:#e8eff7;color:#3c587a}.stage.s5,.stage.s6{background:#e4f2f4;color:#24606d}
-.stage.s7{background:#e3f3e8;color:#255939}.stage.s8{background:#fae8e7;color:#863c36}
+[data-stage="Inquiry"]{--stage-background:#e6eff9;--stage-ink:#27527e}
+[data-stage="Site Assessment"]{--stage-background:#e4f2f4;--stage-ink:#24606d}
+[data-stage="Quotation and Follow-up"]{--stage-background:#eeeafa;--stage-ink:#584589}
+[data-stage="Contract Signing"]{--stage-background:#fff2d8;--stage-ink:#755218}
+[data-stage="Installation"]{--stage-background:#e8eff7;--stage-ink:#3c587a}
+[data-stage="System Turnover"],[data-stage="Net Metering"]{--stage-background:#e4f2f4;--stage-ink:#24606d}
+[data-stage="Project Complete"]{--stage-background:#e3f3e8;--stage-ink:#255939}
+[data-stage="Closed Lost"]{--stage-background:#fae8e7;--stage-ink:#863c36}
 .project-actions{display:grid;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line)}
 .project-actions:has(>.actions:empty):not(:has(>p,>button)){display:none}
 .assessment-assignment{gap:12px;background:#f5f8fb;border-top:1px solid var(--line)}
@@ -216,9 +221,15 @@ button.calendar-day-add:hover{background:var(--link);color:white}
 .directory-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;list-style:none;padding:0}
 .directory-back-to-top{position:fixed;z-index:10;inset-inline-end:max(16px,env(safe-area-inset-right));bottom:calc(max(16px,env(safe-area-inset-bottom)) + 64px);
   min-height:44px;border-color:#acc5dd;color:var(--link);box-shadow:0 3px 12px #10283b1f}
-.directory-card{display:flex;flex-direction:column;gap:12px;position:relative;min-width:0;padding:17px;background:#fff;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+.directory-card{display:flex;flex-direction:column;gap:12px;position:relative;min-width:0;padding:17px;
+  background:color-mix(in srgb,var(--stage-background,white) 60%,white);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
 .directory-card:hover,.directory-card:focus-within{border-color:#9cb8d2;box-shadow:0 3px 12px #10283b0d}
-.directory-card,.directory-card:hover,.directory-card:focus-within{border-inline-start:3px solid hsl(var(--client-hue) 60% 59%)}
+.directory-card,.directory-card:hover,.directory-card:focus-within{
+  border-inline-start:3px solid color-mix(in srgb,var(--stage-ink,#738599) 65%,white)}
+.directory-card[data-stage="Installation"]{--stage-background:#ffe9dc;--stage-ink:#8c451c}
+.directory-card[data-stage="System Turnover"]{--stage-background:#e3e8fa;--stage-ink:#424d87}
+.directory-card[data-stage="Net Metering"]{--stage-background:#f2e8f7;--stage-ink:#754483}
+.directory-card .stage{--stage-background:inherit;--stage-ink:inherit}
 .directory-card-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
 .directory-card h2{font-size:19px}
 .directory-open{display:flex;width:100%;justify-content:space-between;gap:8px}

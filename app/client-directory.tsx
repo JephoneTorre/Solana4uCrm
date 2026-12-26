@@ -31,7 +31,8 @@ export function DirectoryCards({cards,person,open,filtered}:{cards:DirectoryCard
   </Empty></div>;
   return <ul className="directory-grid" aria-label="Client records">{cards.map(card=>{
     const upcoming=nextVisit(card.visits);
-    return <li key={card.isb.toLowerCase()} className="directory-card" style={clientColorStyle(card.isb)}>
+    return <li key={card.isb.toLowerCase()} className="directory-card"
+      data-stage={card.stage ? projectStage(card.stage) : undefined} style={clientColorStyle(card.isb)}>
       <div className="directory-card-top"><span className="isb id-chip client-id-chip">{card.isb}</span>{card.stage && <Stage stage={card.stage}/>}</div>
       <h2><button className="record-title directory-open" onClick={()=>open(card)}>{cardName(card)}<ArrowUpRight size={17} aria-hidden/></button></h2>
       <div className="directory-meta"><span><MapPin size={15} aria-hidden/>{cityOf(card.address)}</span><span><UserRound size={15} aria-hidden/>{person(card.owner)}</span></div>
