@@ -20,7 +20,8 @@ export function filterCards(cards:DirectoryCard[],query:string,stage:string,cale
   const search=searchText(query);
   const idQuery=clientIdSearchKey(query);
   return cards.filter(card=>
-    (stage==='all' || (stage==='active' && !isClosed(card.stage)) || (card.stage!==null && projectStage(card.stage)===stage))
+    (stage==='all' || (stage==='active' && !isClosed(card.stage))
+      || (card.stage===null ? stage==='no-stage' : projectStage(card.stage)===stage))
     && (!calendar || card.visits.some(visit=>visit.calendar_id===calendar))
     && (!owner || (owner==='unassigned' ? !card.owner : card.owner===owner))
     && (clientIdSearchKey(card.isb).includes(idQuery)

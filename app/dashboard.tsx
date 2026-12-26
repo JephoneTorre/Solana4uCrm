@@ -6,7 +6,7 @@ import {api,write,Field,RecordForm,ClientForm,EmployeeForm,EmployeeTeamField,Fil
 import {CalendarSetup,CalendarWorkspace} from './calendar-workspace';
 import type {TeamupFollowUp} from './calendar-event-dialog';
 import {ActivityRows,Brand,ClientList,Dialog,Empty,FileRows,MonthCalendar,Section,Stage,TaskRows,VisitRows,cityOf,dateLabel,dayOf,dueOf} from './workspace-ui';
-import {ClientProgress,ClientTeamupDetails,DirectoryBackToTop,DirectoryCards,DirectoryVisits,clientColorStyle,nextAction} from './client-directory';
+import {ClientProgress,ClientTeamupDetails,DirectoryBackToTop,DirectoryCards,DirectoryStageLegend,DirectoryVisits,clientColorStyle,nextAction} from './client-directory';
 import {clientIdSearchKey,filterCards,isClosed,searchText,type Directory} from '../lib/client-directory';
 import {ClientAssessmentFiles,ClientAssessments} from './client-assessments';
 import {ClientDriveStatus} from './client-drive-status';
@@ -462,6 +462,7 @@ export default function Workspace({demo}:{demo:boolean}) {
               <Field title="Stage"><select value={directoryStage} onChange={event=>setDirectoryStage(event.target.value)}>
                 <option value="all">All stages</option><option value="active">Active</option>
                 {projectStages.map(item=><option key={item}>{item}</option>)}
+                <option value="no-stage">No stage</option>
               </select></Field>
               <Field title="Calendar"><select value={directoryCalendar} onChange={event=>setDirectoryCalendar(event.target.value)}>
                 <option value="">All calendars</option>{directory?.calendars.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
@@ -476,6 +477,7 @@ export default function Workspace({demo}:{demo:boolean}) {
                 {directoryResults.length}{directoryFiltered?' of '+directory.cards.length:''} {directory.cards.length===1?'client':'clients'}
               </span>}
             </div></div>
+            <DirectoryStageLegend stage={directoryStage} onChange={setDirectoryStage}/>
             {directoryError?<p className="notice error" role="alert">{directoryError}</p>:!directory?<p className="muted" role="status">Loading clients…</p>:
               <DirectoryCards cards={directoryResults} person={person} filtered={directoryFiltered} open={card=>{
                 if(card.id) open(card.id,'Progress');

@@ -192,9 +192,23 @@ test('Clients keeps ISB search and filters when returning from the progress trac
   }
   const stage=page.getByRole('combobox',{name:'Stage',exact:true});
   await expect(stage).toHaveValue('all');
+  const legend=page.getByRole('group',{name:'Stage legend'});
+  const inquiry=legend.getByRole('button',{name:'Inquiry',exact:true});
+  const elena=cards.getByRole('listitem').filter({hasText:'Elena Ramos'});
+  const inquiryColor=await inquiry.evaluate(node=>getComputedStyle(node).backgroundColor);
+  await expect(elena).toHaveCSS('background-color',inquiryColor);
+  await inquiry.click();
+  await expect(inquiry).toHaveAttribute('aria-pressed','true');
+  await expect(stage).toHaveValue('Inquiry');
+  await expect(elena).toBeVisible();
+  await expect(cards.getByRole('button',{name:'Cecilia Tan',exact:true})).toHaveCount(0);
+  await inquiry.click();
+  await expect(stage).toHaveValue('all');
+  await expect(cards.getByRole('listitem')).toHaveCount(unfilteredCount);
   await stage.selectOption('active');
   await expect(cards.getByRole('button',{name:'Cecilia Tan',exact:true})).toBeVisible();
   await stage.selectOption('Contract Signing');
+  await expect(legend.getByRole('button',{name:'Contract Signing',exact:true})).toHaveAttribute('aria-pressed','true');
   const search=page.getByRole('searchbox',{name:'Search clients by ID, name or location'});
   await search.fill('isb-1021');
   await expect(cards.getByRole('listitem')).toHaveCount(1);

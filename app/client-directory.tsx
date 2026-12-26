@@ -4,7 +4,7 @@ import {useEffect,useId,useState,type CSSProperties} from 'react';
 import {ArrowUp,ArrowUpRight,CalendarDays,Check,ChevronDown,ChevronUp,CircleCheck,Clock3,Ellipsis,ListChecks,MapPin,UserRound} from 'lucide-react';
 import type {CalendarPopup} from '../lib/calendar-model';
 import {appointmentTime,isUpcoming,nextVisit,progressSteps,type DirectoryCard,type DirectoryVisit,type Milestone} from '../lib/client-directory';
-import {importedProjectStages,localVisit,projectStage,type Client,type Employee,type ProjectStage,type Visit} from '../lib/model';
+import {importedProjectStages,localVisit,projectStage,projectStages,type Client,type Employee,type ProjectStage,type Visit} from '../lib/model';
 import type {NetMeteringApplication} from '../lib/net-metering';
 import type {ProjectWorkflowAction} from '../lib/validation';
 import {CalendarEventAttachments,CalendarEventInformation,CalendarEventSummary,type TeamupFollowUp} from './calendar-event-dialog';
@@ -25,6 +25,20 @@ export function clientColorStyle(isb:string):CSSProperties {
   return {'--client-hue':clientHues[hash%clientHues.length]} as CSSProperties;
 }
 
+export function DirectoryStageLegend({stage,onChange}:{stage:string;onChange:(stage:string)=>void}) {
+  return <fieldset className="directory-stage-legend">
+    <legend>Stage legend</legend>
+    <div className="directory-stage-options">
+      {[...projectStages,'No stage'].map(label=>{
+        const value=label==='No stage'?'no-stage':label;
+        const selected=stage===value;
+        return <button key={value} type="button" className="compact directory-stage-filter" data-stage={label}
+          aria-pressed={selected} onClick={()=>onChange(selected?'all':value)}>{label}</button>;
+      })}
+    </div>
+  </fieldset>;
+}
+
 export function DirectoryCards({cards,person,open,filtered}:{cards:DirectoryCard[];person:(id:string|null)=>string;open:(card:DirectoryCard)=>void;filtered:boolean}) {
   if (!cards.length) return <div className="panel directory-empty"><Empty>
     {filtered?'No clients match these filters.':'No clients are available in your CRM records or imported calendars.'}
@@ -33,7 +47,8 @@ export function DirectoryCards({cards,person,open,filtered}:{cards:DirectoryCard
     const upcoming=nextVisit(card.visits);
     return <li key={card.isb.toLowerCase()} className="directory-card"
       data-stage={card.stage ? projectStage(card.stage) : undefined} style={clientColorStyle(card.isb)}>
-      <div className="directory-card-top"><span className="isb id-chip client-id-chip">{card.isb}</span>{card.stage && <Stage stage={card.stage}/>}</div>
+      <div className="directory-card-top"><span className="isb id-chip client-id-chip">{card.isb}</span>
+        {card.stage ? <Stage stage={card.stage}/> : <span className="badge neutral">No stage</span>}</div>
       <h2><button className="record-title directory-open" onClick={()=>open(card)}>{cardName(card)}<ArrowUpRight size={17} aria-hidden/></button></h2>
       <div className="directory-meta"><span><MapPin size={15} aria-hidden/>{cityOf(card.address)}</span><span><UserRound size={15} aria-hidden/>{person(card.owner)}</span></div>
       {card.id && <div className="directory-action"><small>Next action</small><strong>{nextAction(card)}</strong></div>}
