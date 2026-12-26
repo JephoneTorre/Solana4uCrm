@@ -13,10 +13,18 @@ async function login(page:Page,email='intake@example.test') {
 test('the sidebar and calendar selections are remembered',async ({page},info)=>{
   await login(page,'dispatch@example.test');
   const phone=info.project.name==='phone';
+  const nav=page.getByRole('navigation',{name:'Workspace',exact:true});
   const navigate=async (name:string)=>{
     if (phone) await page.getByRole('button',{name:'Open navigation'}).click();
-    await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name,exact:true}).click();
+    await nav.getByRole('button',{name,exact:true}).click();
   };
+  if (phone) await page.getByRole('button',{name:'Open navigation'}).click();
+  const dashboard=nav.getByRole('group',{name:'Overview'}).getByRole('button',{name:'Dashboard',exact:true});
+  await expect(dashboard).toHaveAttribute('aria-current','page');
+  await expect(nav.getByRole('group',{name:'Sales & Intake'}).getByRole('button',{name:'Clients',exact:true})).toBeVisible();
+  await expect(nav.getByRole('group',{name:'Operations'}).getByRole('button',{name:'Calendars',exact:true})).toBeVisible();
+  await expect(nav.getByRole('group',{name:'Administration'})).toHaveCount(0);
+  if (phone) await dashboard.click();
   if (!phone) {
     const sidebar=page.locator('.sidebar');
     const expanded=await sidebar.evaluate(element=>element.getBoundingClientRect().width);
@@ -369,13 +377,18 @@ test('calendar cards switch views and view-only staff cannot edit events',async 
 });
 
 test('an admin can reach all six connection settings from the account menu and Calendars',async ({page},info)=>{
+  if (info.project.name==='desktop') await page.setViewportSize({width:1024,height:650});
   await login(page,'admin@example.test');
   await page.getByLabel('Employee account').click();
   await page.getByRole('button',{name:'Teamup connections',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Settings',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Configure',exact:true})).toHaveCount(6);
   if (info.project.name==='phone') await page.getByRole('button',{name:'Open navigation'}).click();
-  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('button',{name:'Calendars',exact:true}).click();
+  const nav=page.getByRole('navigation',{name:'Workspace',exact:true});
+  const settings=nav.getByRole('group',{name:'Administration'}).getByRole('button',{name:'Settings',exact:true});
+  await expect(settings).toHaveAttribute('aria-current','page');
+  await expect(settings).toBeInViewport({ratio:1});
+  await nav.getByRole('button',{name:'Calendars',exact:true}).click();
   await page.getByRole('button',{name:'Teamup connections',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Settings',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Configure',exact:true})).toHaveCount(6);

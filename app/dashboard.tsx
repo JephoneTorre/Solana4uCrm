@@ -23,6 +23,12 @@ import {isBoolean,useWorkspacePreference} from './workspace-preferences';
 type Session = {employee:Employee;demo:boolean;calendars:Calendar[];teamupUrl:string|null;teamupCalendar:string|null;legacyCalendarManaged:boolean;browserVoiceEnabled:boolean;data:Snapshot};
 const navigation = {Dashboard:LayoutDashboard,Analytics:ChartColumn,Clients:Users,Pipeline:Columns3,'Inbox Review':Inbox,Conversations:MessageCircle,Quotations:FileText,'Net Metering':Zap,'My Tasks':ClipboardList,Visits:MapPin,Calendars:CalendarDays,Settings};
 type Screen = keyof typeof navigation;
+const navigationGroups:ReadonlyArray<{id:string;label:string;screens:readonly Screen[]}> = [
+  {id:'overview',label:'Overview',screens:['Dashboard','Analytics']},
+  {id:'sales',label:'Sales & Intake',screens:['Clients','Pipeline','Quotations','Conversations','Inbox Review']},
+  {id:'operations',label:'Operations',screens:['My Tasks','Visits','Calendars','Net Metering']},
+  {id:'administration',label:'Administration',screens:['Settings']}
+];
 type ClientTab = 'Overview'|'Progress'|'Tasks'|'Visits'|'Assessments'|'Files'|'Activity';
 type Editor = {kind:'intake';review?:Inquiry;seed?:IntakeSeed}|{kind:'client'|'file';client:Client}|{kind:'pick-task'|'employee'}|{kind:'pick-visit';day?:string}|
   {kind:'task';client:Client;task?:Task}|{kind:'visit';client:Client;visit?:Visit;day?:string}|{kind:'cancel';client:Client;visit:Visit}|
@@ -222,11 +228,20 @@ export default function Workspace({demo}:{demo:boolean}) {
     Pending:myTasks.filter(task=>task.status==='Pending')
   };
   const canUseConversations=canManageConversations(employee);
-  const nav=<nav aria-label="Workspace">{(Object.keys(navigation) as Screen[]).filter(item=>(isAdmin || item!=='Settings') &&
-    (!isEngineer || (item!=='Inbox Review' && item!=='Analytics')) && (canUseConversations || item!=='Conversations')).map(item=>{
-    const Icon=navigation[item];const selected=item===(current?'Clients':screen);
-    return <button key={item} aria-label={item} title={item} aria-current={selected?'page':undefined} onClick={()=>navigate(item)}>
-      <Icon size={19} aria-hidden="true"/><span className="nav-label">{item}</span></button>;
+  const currentScreen=current?'Clients':screen;
+  const nav=<nav className="workspace-nav" aria-label="Workspace">{navigationGroups.map(({id,label,screens})=>{
+    const items=screens.filter(item=>(isAdmin || item!=='Settings') &&
+      (!isEngineer || (item!=='Inbox Review' && item!=='Analytics')) && (canUseConversations || item!=='Conversations'));
+    if (!items.length) return null;
+    return <div className="nav-group" data-nav-group={id} role="group" aria-label={label} key={id}>
+      <p className="nav-group-label" aria-hidden="true">{label}</p>
+      {items.map(item=>{
+        const Icon=navigation[item];
+        return <button type="button" key={item} aria-label={item} title={item} aria-current={item===currentScreen?'page':undefined} onClick={()=>navigate(item)}>
+          <Icon size={18} aria-hidden="true"/><span className="nav-label">{item}</span>
+        </button>;
+      })}
+    </div>;
   })}</nav>;
   const showTasks=(tasks:Task[],showClient=true)=><TaskRows tasks={tasks} client={byClient} person={person} open={id=>open(id,'Tasks')} showClient={showClient} busy={busy}
     edit={task=>{const card=byClient(task.client_id);if(card)setEditor({kind:'task',client:card,task});}}
