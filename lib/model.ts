@@ -68,4 +68,3 @@ export function descriptionPhoneLinks(description:string) {
 
 export const manilaDay = (date = new Date()) => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila'}).format(date);
 export const localVisit = (value: string) => new Date(new Date(value).getTime()+8*3600000).toISOString().slice(0,16);
-export const visitLabel = (value: string) => new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date(value));
